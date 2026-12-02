@@ -24,6 +24,9 @@ export const ptPT: Partial<Record<keyof typeof en, string>> = {
   // ---- Status bar
   "status.cancel": "Cancelar",
   "status.reading": "A ler o histórico… {count} commits",
+  "status.pr": "PR #{number} {state}",
+  "status.noPr": "Sem pull requests",
+  "status.zoomReset": "Nível de zoom: clica para repor 100%",
   "status.ready": "Pronto",
   "status.lastFailed": "A última operação falhou",
   "status.showError": "Mostrar o último erro outra vez",
