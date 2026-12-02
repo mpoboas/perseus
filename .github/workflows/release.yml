@@ -111,7 +111,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist-release/* \
+          # The Linux bundles arrive in subfolders (appimage/, deb/): upload the files, not folders.
+          mapfile -t files < <(find dist-release -type f)
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
             --title "Perseus ${GITHUB_REF_NAME#v}" \
             --notes-file notes.md \
             --verify-tag
