@@ -218,6 +218,7 @@
 }
 
 .set-table {
+  font-size: 13px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
@@ -257,11 +258,8 @@
 }
 
 /* Icons-only toolbar (Appearance → "Show toolbar icon labels" off). */
-.icons-only .tb-actions .btn > span {
-  font-size: 0;
-}
-.icons-only .tb-actions .btn > span .count-pill {
-  font-size: 11px;
+.icons-only .btn-tool > span {
+  display: none;
 }
 
 @media (max-width: 900px) {

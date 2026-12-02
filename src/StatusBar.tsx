@@ -1,4 +1,7 @@
-import { CircleAlert, GitCommitVertical, User } from "lucide-react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { CircleAlert, GitCommitVertical, GitPullRequest, User } from "lucide-react";
+import pkg from "../package.json";
 import type { RepoInfo } from "./ipc";
 import { useT } from "./i18n";
 import { Spinner } from "./ui";
@@ -16,10 +19,27 @@ interface Props {
   onShowError: () => void;
   /** Stops the running network operation, when there is one. */
   onCancel?: () => void;
+  /** Pull-request state of the current branch: `undefined` when the repository has no known host. */
+  pr?: { number: number; state: string } | null;
+  /** Current zoom, as a percentage. */
+  zoom: number;
+  onResetZoom: () => void;
 }
 
-export function StatusBar({ repo, busy, progress, loading, loaded, commitCount, identity, lastError, onShowError, onCancel }: Props) {
+/** The app version: asked of Tauri, with package.json as the fallback (a plain browser, tests). */
+function useAppVersion(): string {
+  const [version, setVersion] = useState<string>(pkg.version);
+  useEffect(() => {
+    invoke<{ version: string }>("app_info")
+      .then((info) => setVersion(info.version))
+      .catch(() => undefined);
+  }, []);
+  return version;
+}
+
+export function StatusBar({ repo, busy, progress, loading, loaded, commitCount, identity, lastError, onShowError, onCancel, pr, zoom, onResetZoom }: Props) {
   const t = useT();
+  const version = useAppVersion();
   return (
     <footer className="statusbar">
       <div className="sb-left">
@@ -38,6 +58,10 @@ export function StatusBar({ repo, busy, progress, loading, loaded, commitCount, 
           <span className="sb-busy" role="status">
             <Spinner size={12} />
             {t("status.reading", { count: commitCount.toLocaleString() })}
+          </span>
+        ) : repo && pr !== undefined ? (
+          <span className="sb-item sb-path selectable" title={repo.path}>
+            <GitPullRequest size={12} /> {pr ? t("status.pr", { number: pr.number, state: pr.state }) : t("status.noPr")}
           </span>
         ) : repo ? (
           <span className="sb-item sb-path selectable" title={repo.path}>
@@ -61,6 +85,10 @@ export function StatusBar({ repo, busy, progress, loading, loaded, commitCount, 
         <span className="sb-item" title={identity ? `${identity.name} <${identity.email}>` : t("status.usingGitConfig")}>
           <User size={12} /> {identity ? identity.name : t("status.gitDefaultIdentity")}
         </span>
+        <button className="sb-item sb-zoom" onClick={onResetZoom} title={t("status.zoomReset")}>
+          {zoom}%
+        </button>
+        <span className="sb-item sb-version">v{version}</span>
       </div>
     </footer>
   );

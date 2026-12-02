@@ -92,7 +92,7 @@
   either moves. Hover it for the answer, with the files that would clash. **Press it to merge** the current
   branch into the main branch: after a confirmation that repeats the conflict check, Perseus checks the
   main branch out (creating it from the remote if needed) and merges into it. On conflicts you resolve
-  or abort from the Changes tab, as for any merge; undo (`Ctrl+Z`) takes the merge back. It needs git
+  or abort from the working-tree row, as for any merge; undo (`Ctrl+Z`) takes the merge back. It needs git
   2.38 or newer and is off on the main branch itself.
 - In the centre: **Undo, Redo, Fetch, Pull, Push, Branch, Stash and Pop** (Pop applies the newest stash
   and removes it). In a narrower window the buttons lose their labels (hover for the name), then the
@@ -102,7 +102,7 @@
 - **Drag** a branch or commit onto another to merge, rebase or cherry-pick. A dialog explains the
   result first, including whether it would conflict. Operations that rewrite history say so and
   ask for confirmation.
-- **Conflicts**: the Changes tab shows a banner while a merge, rebase, cherry-pick or revert is
+- **Conflicts**: the working-tree view shows a banner while a merge, rebase, cherry-pick or revert is
   paused. **Resolve…** opens the conflict editor (ours, theirs, both, or edit by hand); then
   **Continue** or **Abort**.
 - **Interactive rebase**: right-click a commit and choose the interactive rebase action to reorder,
@@ -129,7 +129,7 @@
   commit is still reachable (browsers cannot scroll an area that tall). The mouse wheel keeps moving by rows;
   drag the scroll bar, or use `Home`, `End` and the page keys, to cover distance.
 - `Ctrl+F` searches commits by message, author or content.
-- Right-click a file in a commit or in the Changes tab for its **history** and **blame**.
+- Right-click a file in a commit or in the working-tree view for its **history** and **blame**.
 - Hidden or "solo" branches (sidebar context menu) are remembered per repository.
 
 ## Remotes, sign-in and profiles

@@ -22,6 +22,8 @@ const THEMES: Record<string, Record<string, string>> = {
   "slate light": theme([":root", ':root[data-theme="light"]']),
   "indigo dark": theme([":root", ':root[data-palette="indigo"][data-theme="dark"]']),
   "indigo light": theme([":root", ':root[data-theme="light"]', ':root[data-palette="indigo"][data-theme="light"]']),
+  "midnight dark": theme([":root", ':root[data-palette="midnight"][data-theme="dark"]']),
+  "midnight light": theme([":root", ':root[data-theme="light"]', ':root[data-palette="midnight"][data-theme="light"]']),
 };
 
 function luminance(hex: string): number {
@@ -74,6 +76,11 @@ describe.each(Object.entries(THEMES))("contrast in %s", (_name, vars) => {
   // WCAG 1.4.11: what you need to see to use the graph (lines, nodes, borders of controls) needs 3:1.
   it("keeps the graph's lanes visible", () => {
     for (let i = 0; i < 10; i++) expect(ratio(at(`--lane-${i}`), at("--surface-1")), `lane ${i}`).toBeGreaterThanOrEqual(3);
+  });
+
+  it("keeps the text on a selected graph row readable", () => {
+    expect(ratio(at("--graph-selected-text"), at("--graph-selected"))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(at("--graph-selected-edge"), at("--graph-selected"))).toBeGreaterThanOrEqual(1.5);
   });
 
   it("keeps control borders visible", () => {

@@ -185,10 +185,8 @@ import { setAvatarRepo } from "./lib/avatars";
 import { undoName } from "./lib/format";
 import { perseusLink, repoLabel, restoreTabs, swapTabSets, type TabSets } from "./lib/repos";
 import { layoutMenu } from "./menuLayout";
-import { Badge, Menu, type MenuItem, Splitter, useToast } from "./ui";
+import { Menu, type MenuItem, Splitter, useToast } from "./ui";
 import { Welcome } from "./Welcome";
-
-type Tab = "commit" | "changes";
 
 interface ActOptions {
   /** Toast shown when the action succeeds (quiet by default). */
@@ -255,6 +253,7 @@ function App() {
   const linkOpened = useRef(false);
   const gotoCommitRef = useRef<(prefix: string) => void>(() => undefined);
   const [historyPath, setHistoryPath] = useState<string | null>(null);
+  const [historyView, setHistoryView] = useState<"history" | "blame">("history");
   const [searchOpen, setSearchOpen] = useState(false);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [signature, setSignature] = useState<Signature | null>(null);
@@ -279,7 +278,6 @@ function App() {
   const [lastError, setLastError] = useState<{ title: string; detail: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState("");
-  const [tab, setTab] = useState<Tab>("commit");
   const [selected, setSelected] = useState<number | "wip" | null>(null);
   const [detail, setDetail] = useState<CommitDetail | null>(null);
   const [files, setFiles] = useState<FileChange[]>([]);
@@ -312,11 +310,13 @@ function App() {
     // The browser pane (`pnpm dev`) has no backend to ask; there the call simply fails and the page stays at 100%.
     setZoom(zoom / 100).catch(() => undefined);
   }, [zoom]);
+  const [sidebarRail, setSidebarRail] = usePref("sidebarRail", false);
   const [sidebarW, setSidebarW] = usePref("layout.sidebarW", 248);
   const [rightW, setRightW] = usePref("layout.rightW", 380);
+  const [diffPlace] = usePref<"inplace" | "below">(KEYS.diffPlace, "inplace");
   const [diffH, setDiffH] = usePref("layout.diffH", 320);
   const [authorW, setAuthorW] = usePref("layout.authorW", 170);
-  const [dateW, setDateW] = usePref("layout.dateW", 150);
+  const [dateW, setDateW] = usePref("layout.dateW", 180);
   const [refsW, setRefsW] = usePref("layout.refsW", 190);
   const [dateStyle] = usePref<"absolute" | "relative">(KEYS.dateStyle, "absolute");
   const [showRefs] = usePref<boolean>(KEYS.graphRefs, true);
@@ -385,9 +385,12 @@ function App() {
       try {
         const s = await repoStatus(info.id);
         if (repoRef.current?.id !== info.id) return;
-        // A merge/rebase/cherry-pick that stopped on conflicts needs the Changes tab: that is
+        // A merge/rebase/cherry-pick that stopped on conflicts needs the working-tree view: that is
         // where Abort and Continue live. Only jump on the transition, not on every refresh.
-        if (s.operation && !wasInOperation.current) setTab("changes");
+        if (s.operation && !wasInOperation.current) {
+          setSelected("wip");
+          setPicked([]);
+        }
         wasInOperation.current = !!s.operation;
         setStatus(s);
       } catch (e) {
@@ -1070,7 +1073,7 @@ function App() {
         title: `Merge ${branch} into ${into}`,
         description:
           `Checks out ${into}, then brings the commits of ${branch} into it. Git fast-forwards when it can and otherwise ` +
-          "creates a merge commit. If there are conflicts you can resolve them or abort from the Changes tab.",
+          "creates a merge commit. If there are conflicts you can resolve them or abort from the working-tree view.",
         confirmLabel: "Merge",
         run: {
           type: "ui",
@@ -1400,7 +1403,6 @@ function App() {
     setStatus(null);
     setDiff(null);
     setSelected(null);
-    setTab("commit");
     setHosting(null);
     setPulls([]);
     setIssues([]);
@@ -1523,7 +1525,6 @@ function App() {
     (row: number, keepPicked = false) => {
       if (!keepPicked) setPicked([]);
       setSelected(row);
-      setTab("commit");
       const commit = store.current.rows[row];
       if (!repo || !commit) return;
       const seq = ++detailSeq.current;
@@ -1611,7 +1612,6 @@ function App() {
   const selectWip = useCallback(() => {
     setSelected("wip");
     setPicked([]);
-    setTab("changes");
   }, []);
 
   const jumpTo = useCallback(
@@ -1794,16 +1794,24 @@ function App() {
   // ---- Derived data for the graph ----
 
   const wip = useMemo<WipSummary | null>(() => {
-    if (!status || status.entries.length === 0) return null;
+    // A merge stopped on conflicts keeps the row even with nothing listed: Continue and Abort live there.
+    if (!status || (status.entries.length === 0 && !status.operation)) return null;
     let additions = 0;
     let deletions = 0;
+    let added = 0;
+    let modified = 0;
+    let deleted = 0;
     for (const e of status.entries) {
+      const code = e.untracked ? "A" : (e.index ?? e.worktree ?? "M");
+      if (code === "A") added++;
+      else if (code === "D") deleted++;
+      else modified++;
       for (const s of [e.index_stats, e.worktree_stats]) {
         additions += s?.additions ?? 0;
         deletions += s?.deletions ?? 0;
       }
     }
-    return { files: status.entries.length, additions, deletions };
+    return { files: status.entries.length, additions, deletions, added, modified, deleted };
   }, [status]);
 
   // The working-tree row only exists while there are changes; drop a stale selection of it.
@@ -1826,7 +1834,31 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.branch, refs, count]);
 
+  // A freshly opened repository selects the working-tree row (when there are changes) or HEAD, so the
+  // right-hand panel shows something instead of "No commit selected".
+  const autoSelected = useRef<number | null>(null);
+  useEffect(() => {
+    if (!repo || autoSelected.current === repo.id || selected !== null || !status || count === 0) return;
+    if (wip) {
+      autoSelected.current = repo.id;
+      selectWip();
+    } else if (headRow !== null) {
+      autoSelected.current = repo.id;
+      select(headRow);
+    } else if (!loading) {
+      autoSelected.current = repo.id;
+      select(0);
+    }
+  }, [repo, selected, status, count, wip, headRow, loading, select, selectWip]);
+
   // ---- Keyboard ----
+
+  const diffOpen = !!diff && diffPlace === "inplace";
+  const closeDiff = () => {
+    setDiff(null);
+    // The graph was hidden, not unmounted: give it the keyboard back once it is visible again.
+    window.setTimeout(() => document.querySelector<HTMLElement>(".graph-scroller")?.focus({ preventScroll: true }), 0);
+  };
 
   const overlayOpen = paletteOpen || shortcutsOpen || settingsOpen || profilesOpen || newBranchOpen || !!confirm || !!menu;
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => undefined);
@@ -1888,7 +1920,7 @@ function App() {
         setZoomPref(action === "zoomReset" ? ZOOM_DEFAULT : stepZoom(zoom, action === "zoomIn" ? 1 : -1));
         return;
     }
-    if (e.key === "Escape" && diff && !overlayOpen) setDiff(null);
+    if (e.key === "Escape" && diff && !overlayOpen && !historyPath) closeDiff();
   };
   useEffect(() => {
     const h = (e: KeyboardEvent) => keyHandler.current(e);
@@ -1921,6 +1953,7 @@ function App() {
         });
       if (hosting) add({ id: "hosting-refresh", title: "Refresh pull requests and issues", group: "Actions", icon: History, run: () => repoRef.current && void loadHosting(repoRef.current) });
       add({ id: "search", title: "Search commits…", group: "Actions", icon: Search, shortcut: keys.search[0], run: () => setSearchOpen(true) });
+      if (wip) add({ id: "show-wip", title: "Show uncommitted changes", group: "Actions", icon: Pencil, run: selectWip });
       add({ id: "stash", title: "Stash changes…", group: "Actions", icon: Archive, run: () => setStashOpen(true) });
       add({ id: "patch-export", title: "Export unstaged changes as a patch…", group: "Actions", icon: Archive, run: () => void doExportPatch({ source: "worktree", staged: false }) });
       add({ id: "patch-export-staged", title: "Export staged changes as a patch…", group: "Actions", icon: Archive, run: () => void doExportPatch({ source: "worktree", staged: true }) });
@@ -2005,29 +2038,26 @@ function App() {
     return out;
     // The closures above read current state; the palette is rebuilt whenever any of it changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, status, refs, profiles, recents, sidebarOpen, busy, cancellable, keys, zoom]);
+  }, [repo, status, refs, profiles, recents, sidebarOpen, busy, cancellable, keys, zoom, wip]);
 
   const menuItems = (actions: GraphAction[]): MenuItem[] => layoutMenu(actions, status?.branch ?? null);
 
-  const changeCount = status?.entries.length ?? 0;
   const publish = !!status?.branch && !status.upstream;
   const maxDiffH = Math.max(160, window.innerHeight - 280);
 
   return (
     <div className={toolbarLabels ? "app" : "app icons-only"}>
-      {tabs.length > 0 && repo && (
-        <RepoTabs
-          tabs={tabs}
-          activePath={repo.path}
-          recents={recents}
-          onSelect={(t) => t.path !== repo.path && void openRecent(t.path)}
-          onClose={(t) => void closeTab(t)}
-          onCloseOthers={(t) => void closeOtherTabs(t)}
-          onRename={(t) => setRenaming(t.path)}
-          onToggleFavorite={(t, fav) => void toggleFavorite(t.path, fav)}
-          onNew={() => void open()}
-        />
-      )}
+      <RepoTabs
+        tabs={repo ? tabs : []}
+        activePath={repo?.path ?? null}
+        recents={recents}
+        onSelect={(t) => t.path !== repo?.path && void openRecent(t.path)}
+        onClose={(t) => void closeTab(t)}
+        onCloseOthers={(t) => void closeOtherTabs(t)}
+        onRename={(t) => setRenaming(t.path)}
+        onToggleFavorite={(t, fav) => void toggleFavorite(t.path, fav)}
+        onNew={() => void open()}
+      />
 
       {settingsOpen && (
         <SettingsPage
@@ -2125,8 +2155,21 @@ function App() {
         <div className="workspace">
           {sidebarOpen && (
             <>
-              <aside className="pane pane-side" style={{ width: sidebarW }}>
+              <aside className="pane pane-side" style={{ width: sidebarRail || diffOpen ? 40 : sidebarW }}>
                 <Sidebar
+                  repoPath={repo.path}
+                  rail={sidebarRail || diffOpen}
+                  onRailChange={(r) => {
+                    if (diffOpen) {
+                      // Forced into the rail by the open diff: expanding it closes the diff.
+                      if (!r) {
+                        closeDiff();
+                        setSidebarRail(false);
+                      }
+                      return;
+                    }
+                    setSidebarRail(r);
+                  }}
                   refs={refs}
                   stashes={stashes}
                   hidden={new Set(filter.hidden)}
@@ -2143,6 +2186,12 @@ function App() {
                   extras={
                     <ExtrasSections
                       repoId={repo.id}
+                      repoPath={repo.path}
+                      rail={sidebarRail || diffOpen}
+                      onLeaveRail={() => {
+                        if (diffOpen) closeDiff();
+                        setSidebarRail(false);
+                      }}
                       version={refs}
                       busy={!!busy}
                       onOpen={(p) => void openNested(p)}
@@ -2195,7 +2244,7 @@ function App() {
                   onMenu={onRefMenu}
                 />
               </aside>
-              <Splitter
+              {!(sidebarRail || diffOpen) && <Splitter
                 orientation="vertical"
                 label="Resize sidebar"
                 value={sidebarW}
@@ -2203,12 +2252,12 @@ function App() {
                 max={440}
                 reset={248}
                 onChange={setSidebarW}
-              />
+              />}
             </>
           )}
 
           <section className="pane-center">
-            <div className="graph-area">
+            <div className={diffOpen ? "graph-area covered" : "graph-area"} aria-hidden={diffOpen || undefined}>
               <GraphCanvas
                 store={store.current}
                 count={count}
@@ -2244,30 +2293,50 @@ function App() {
                 onResizeDate={setDateW}
               />
             </div>
-            {diff && (
-              <>
-                <Splitter
-                  orientation="horizontal"
-                  label="Resize diff"
-                  value={Math.min(diffH, maxDiffH)}
-                  min={120}
-                  max={maxDiffH}
-                  reset={320}
-                  invert
-                  onChange={setDiffH}
-                />
-                <div className="diff-area" style={{ height: Math.min(diffH, maxDiffH) }}>
+            {diff &&
+              (diffPlace === "inplace" ? (
+                <div className="diff-area in-place">
                   <DiffView
                     repoId={repo.id}
                     target={diff}
                     version={diffVersion}
-                    onClose={() => setDiff(null)}
+                    onClose={closeDiff}
                     onPatch={applyPatch}
+                    onHistory={(p, v) => {
+                      setHistoryView(v);
+                      setHistoryPath(p);
+                    }}
                     busy={!!busy}
                   />
                 </div>
-              </>
-            )}
+              ) : (
+                <>
+                  <Splitter
+                    orientation="horizontal"
+                    label="Resize diff"
+                    value={Math.min(diffH, maxDiffH)}
+                    min={120}
+                    max={maxDiffH}
+                    reset={320}
+                    invert
+                    onChange={setDiffH}
+                  />
+                  <div className="diff-area" style={{ height: Math.min(diffH, maxDiffH) }}>
+                    <DiffView
+                    repoId={repo.id}
+                    target={diff}
+                    version={diffVersion}
+                    onClose={closeDiff}
+                    onPatch={applyPatch}
+                    onHistory={(p, v) => {
+                      setHistoryView(v);
+                      setHistoryPath(p);
+                    }}
+                    busy={!!busy}
+                  />
+                  </div>
+                </>
+              ))}
           </section>
 
           <Splitter
@@ -2281,26 +2350,20 @@ function App() {
             onChange={setRightW}
           />
           <aside className="pane pane-right" style={{ width: rightW }}>
-            <div className="tabs" role="tablist" aria-label="Details">
-              <button role="tab" aria-selected={tab === "commit"} onClick={() => setTab("commit")}>
-                Commit
-              </button>
-              <button role="tab" aria-selected={tab === "changes"} onClick={() => setTab("changes")}>
-                Changes
-                {changeCount > 0 && <Badge tone="accent">{changeCount}</Badge>}
-              </button>
-            </div>
-            <div className="tab-panel" role="tabpanel">
-              {tab === "commit" ? (
+            <div className="tab-panel">
+              {selected !== "wip" ? (
                 <DetailPanel
-                  detail={detail}
+                  detail={selected === null ? null : detail}
                   files={files}
                   loading={detailLoading}
                   error={detailError}
                   activeDiff={diff}
                   onJump={jumpTo}
                   onOpenFile={(oid, f) => setDiff({ kind: "commit", oid, path: f.path, orig: f.orig_path })}
-                  onFileHistory={setHistoryPath}
+                  onFileHistory={(p) => {
+                    setHistoryView("history");
+                    setHistoryPath(p);
+                  }}
                   signature={signature}
                   onExportPatch={(oid) => void doExportPatch({ source: "commit", oid })}
                 />
@@ -2373,6 +2436,16 @@ function App() {
         lastError={lastError?.title ?? null}
         onShowError={() => lastError && toast.error(lastError.title, lastError.detail)}
         onCancel={cancellable ? cancelRunning : undefined}
+        pr={
+          hosting
+            ? (() => {
+                const p = pulls.find((x) => x.source_branch === status?.branch);
+                return p ? { number: p.number, state: p.draft ? "draft" : p.state } : null;
+              })()
+            : undefined
+        }
+        zoom={zoom}
+        onResetZoom={() => setZoomPref(ZOOM_DEFAULT)}
       />
 
       {menu && (
@@ -2593,6 +2666,7 @@ function App() {
         <FileHistoryDialog
           repoId={repo.id}
           path={historyPath}
+          initialView={historyView}
           onClose={() => setHistoryPath(null)}
           onJump={(oid) => {
             setHistoryPath(null);

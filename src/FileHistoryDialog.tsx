@@ -7,6 +7,8 @@ import { Avatar, Button, Dialog, EmptyState, Segmented, Skeleton } from "./ui";
 interface Props {
   repoId: number;
   path: string;
+  /** Which tab to open on. */
+  initialView?: "history" | "blame";
   /** Opens the commit in the main graph and closes this dialog. */
   onJump: (oid: string) => void;
   onClose: () => void;
@@ -14,8 +16,8 @@ interface Props {
 
 const ROW_H = 22;
 
-export function FileHistoryDialog({ repoId, path, onJump, onClose }: Props) {
-  const [view, setView] = useState<"history" | "blame">("history");
+export function FileHistoryDialog({ repoId, path, initialView = "history", onJump, onClose }: Props) {
+  const [view, setView] = useState<"history" | "blame">(initialView);
   const [commits, setCommits] = useState<FileCommit[] | null>(null);
   const [blame, setBlame] = useState<Blame | null>(null);
   const [error, setError] = useState<string | null>(null);

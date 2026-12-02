@@ -42,6 +42,9 @@ afterEach(async (t) => {
   mkdirSync(SHOTS, { recursive: true });
   const name = `${t.fullName ?? t.name}`.replace(/[^\w.-]+/g, "_").slice(0, 150);
   await currentPage.screenshot({ path: join(SHOTS, `${name}.png`), timeout: 5000 }).catch(() => undefined);
+  // A diff left open by a failed test covers the graph, and every later test would fail with it.
+  const close = currentPage.getByRole("button", { name: "Close diff" });
+  if (await close.isVisible().catch(() => false)) await close.click().catch(() => undefined);
 });
 
 export function git(cwd, ...args) {
@@ -195,6 +198,19 @@ function killTree(child) {
     }
   }
   child.kill();
+}
+
+/** Waits until the graph reports uncommitted changes (the working-tree row's accessible name says how many files). */
+export async function waitForChanges(page, timeout = 8000) {
+  await page.locator('[aria-label^="Uncommitted changes:"]').waitFor({ state: "attached", timeout });
+}
+
+/** Selects the working-tree row at the top of the graph, which shows the staging view. */
+export async function openWorkingTree(page) {
+  await waitForChanges(page);
+  const { x, y } = await rowPoint(page, 0);
+  await page.mouse.click(x, y);
+  await page.locator(".changes").waitFor();
 }
 
 /** Center of display row `i` of the graph (row 0 is the working-tree row when `wip` is set). */

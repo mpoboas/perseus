@@ -16,8 +16,8 @@
   --radius-lg: 12px;
   --radius-pill: 999px;
 
-  --toolbar-h: 48px;
-  --statusbar-h: 26px;
+  --toolbar-h: 56px;
+  --statusbar-h: 24px;
 
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur-fast: 90ms;
@@ -69,8 +69,9 @@
 
   /* Graph (read by the canvas renderer) */
   --graph-hover: rgba(255, 255, 255, 0.04);
-  --graph-selected: rgba(111, 143, 255, 0.2);
-  --graph-selected-edge: #6f8fff;
+  --graph-selected: #2f5fd0;
+  --graph-selected-text: #ffffff;
+  --graph-selected-edge: #9db4ff;
   --graph-wip: #a3abbb;
   --ref-head: #4cc38a;
   --ref-branch: #6f8fff;
@@ -78,10 +79,10 @@
   --ref-tag: #e7ae45;
   --ref-text-on: #0b0e14;
 
-  --lane-0: #6f8fff;
+  --lane-0: #3fd0c8;
   --lane-1: #f0a35e;
   --lane-2: #ef6f7e;
-  --lane-3: #5cc8c2;
+  --lane-3: #6f8fff;
   --lane-4: #6fc47e;
   --lane-5: #e9cd5a;
   --lane-6: #b98bd4;
@@ -137,8 +138,9 @@
   --scrim: rgba(24, 30, 48, 0.4);
 
   --graph-hover: rgba(25, 32, 56, 0.04);
-  --graph-selected: rgba(59, 91, 219, 0.14);
-  --graph-selected-edge: #3b5bdb;
+  --graph-selected: #2a56c8;
+  --graph-selected-text: #ffffff;
+  --graph-selected-edge: #163a9c;
   --graph-wip: #676f7e;
   --ref-head: #187b4e;
   --ref-branch: #3b5bdb;
@@ -146,10 +148,10 @@
   --ref-tag: #a26900;
   --ref-text-on: #ffffff;
 
-  --lane-0: #3b5bdb;
+  --lane-0: #12968f;
   --lane-1: #e0701a;
   --lane-2: #d6334f;
-  --lane-3: #12968f;
+  --lane-3: #3b5bdb;
   --lane-4: #2f9e44;
   --lane-5: #aa8205;
   --lane-6: #8e4fb8;
@@ -187,11 +189,12 @@
   --diff-hunk-bg: rgba(143, 157, 255, 0.12);
 
   --scrim: rgba(3, 4, 16, 0.66);
-  --graph-selected: rgba(143, 157, 255, 0.22);
-  --graph-selected-edge: #8f9dff;
+  --graph-selected: #3f48c9;
+  --graph-selected-text: #ffffff;
+  --graph-selected-edge: #b4bcff;
   --graph-wip: #b4b9e6;
   --ref-branch: #8f9dff;
-  --lane-0: #8f9dff;
+  --lane-3: #8f9dff;
 }
 
 :root[data-palette="indigo"][data-theme="light"] {
@@ -217,9 +220,65 @@
   --diff-hunk-bg: rgba(67, 72, 214, 0.08);
 
   --scrim: rgba(20, 23, 58, 0.42);
-  --graph-selected: rgba(67, 72, 214, 0.14);
-  --graph-selected-edge: #4348d6;
+  --graph-selected: #3a3fc4;
+  --graph-selected-text: #ffffff;
+  --graph-selected-edge: #1f2394;
   --graph-wip: #5f669c;
   --ref-branch: #4348d6;
-  --lane-0: #4348d6;
+  --lane-3: #4348d6;
+}
+
+/*
+ * Third palette: Midnight, a blue-grey that leans dark. Like Indigo it only restates what differs.
+ * The accent is a touch lighter than a pure #4c8dff so it stays readable on the raised surfaces.
+ */
+:root[data-palette="midnight"][data-theme="dark"] {
+  --bg: #1e2128;
+  --surface-1: #252a33;
+  --surface-2: #2c323d;
+  --surface-3: #343b47;
+  --surface-inset: #1a1d23;
+  --border: #343b47;
+  --border-strong: #4a5363;
+
+  --text: #e6e9ef;
+  --text-dim: #b0b8c6;
+  --text-faint: #9aa3b2;
+
+  --accent: #5b98ff;
+  --accent-hover: #7aaeff;
+  --accent-fg: #07142b;
+  --accent-soft: rgba(91, 152, 255, 0.18);
+  --accent-ring: rgba(91, 152, 255, 0.6);
+
+  --info: #7db4f5;
+  --st-ren: #5b98ff;
+  --diff-hunk-bg: rgba(91, 152, 255, 0.12);
+
+  --scrim: rgba(10, 12, 16, 0.66);
+}
+
+:root[data-palette="midnight"][data-theme="light"] {
+  --bg: #eef1f6;
+  --surface-1: #ffffff;
+  --surface-2: #e8ecf3;
+  --surface-3: #dbe1ec;
+  --surface-inset: #f4f6fa;
+  --border: #d5dbe6;
+  --border-strong: #b8c1d1;
+
+  --text: #1b2230;
+  --text-dim: #424c5f;
+  --text-faint: #566073;
+
+  --accent: #1d5fd6;
+  --accent-hover: #174cb0;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(29, 95, 214, 0.11);
+  --accent-ring: rgba(29, 95, 214, 0.5);
+
+  --st-ren: #1d5fd6;
+  --diff-hunk-bg: rgba(29, 95, 214, 0.08);
+
+  --scrim: rgba(27, 34, 48, 0.42);
 }
