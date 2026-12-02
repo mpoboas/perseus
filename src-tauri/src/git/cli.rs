@@ -433,6 +433,7 @@ impl Git {
         S: AsRef<OsStr>,
     {
         let mut child = self.spawn(self.command(args))?;
+        let job = ProcessJob::for_child(&child);
         let stdout = drain(child.stdout.take());
         let stderr_pipe = child.stderr.take();
         let pid = child.id();
@@ -444,10 +445,11 @@ impl Git {
             let watcher = scope.spawn({
                 let finished = Arc::clone(&finished);
                 let child = Arc::clone(&child);
+                let job = &job;
                 move || {
                     while !finished.load(Ordering::Relaxed) {
                         if cancel.load(Ordering::Relaxed) {
-                            kill_tree(pid, &child);
+                            kill_tree(pid, &child, job.as_ref());
                             return;
                         }
                         std::thread::sleep(Duration::from_millis(50));
@@ -517,10 +519,14 @@ impl Git {
 
 /// Kills the process and its descendants. `Child::kill` alone would leave `ssh` or
 /// `git-remote-https` running with the pipes open.
-fn kill_tree(pid: u32, child: &Mutex<Child>) {
+fn kill_tree(pid: u32, child: &Mutex<Child>, job: Option<&ProcessJob>) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        if let Some(job) = job {
+            job.terminate();
+        }
+        // Fallback for anything started before the job was attached, or if it could not be.
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let _ = Command::new("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
@@ -531,6 +537,7 @@ fn kill_tree(pid: u32, child: &Mutex<Child>) {
     }
     #[cfg(not(windows))]
     {
+        let _ = job;
         // `pkill -P` reaches only direct children; a shell between git and the real work
         // (aliases, hooks, ssh wrappers) would leave a grandchild holding the pipes. Walk the
         // whole tree, stopping each process before listing its children so none can fork
@@ -559,6 +566,69 @@ fn kill_tree(pid: u32, child: &Mutex<Child>) {
     }
     if let Ok(mut c) = child.lock() {
         let _ = c.kill();
+    }
+}
+
+/// A Windows Job Object holding git and everything it starts. Children join their parent's
+/// job, so terminating it reaches processes `taskkill /T` misses: Git for Windows' shells
+/// start theirs in ways that break the parent chain taskkill follows. No kill-on-close
+/// limit: a process git leaves running on purpose is not killed when the command ends.
+#[cfg(windows)]
+struct ProcessJob(windows_sys::Win32::Foundation::HANDLE);
+
+// SAFETY: a job handle is a kernel object handle, usable from any thread.
+#[cfg(windows)]
+unsafe impl Send for ProcessJob {}
+#[cfg(windows)]
+unsafe impl Sync for ProcessJob {}
+
+#[cfg(windows)]
+impl ProcessJob {
+    /// `None` when the job cannot be created or joined; cancelling then relies on taskkill.
+    fn for_child(child: &Child) -> Option<Self> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+        // SAFETY: null attributes and name create an anonymous job; the handle is owned by
+        // `Self` and closed in `Drop`. The child's handle stays valid while `child` lives.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return None;
+            }
+            let job = Self(job);
+            if AssignProcessToJobObject(job.0, child.as_raw_handle() as _) == 0 {
+                return None;
+            }
+            Some(job)
+        }
+    }
+
+    fn terminate(&self) {
+        // SAFETY: `self.0` is a live job handle owned by `self`.
+        unsafe {
+            windows_sys::Win32::System::JobObjects::TerminateJobObject(self.0, 1);
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ProcessJob {
+    fn drop(&mut self) {
+        // SAFETY: closed once, here; without kill-on-close this leaves the processes alone.
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+/// Elsewhere the process tree is walked instead (see `kill_tree`).
+#[cfg(not(windows))]
+struct ProcessJob;
+
+#[cfg(not(windows))]
+impl ProcessJob {
+    fn for_child(_: &Child) -> Option<Self> {
+        None
     }
 }
 
