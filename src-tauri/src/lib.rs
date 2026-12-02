@@ -99,6 +99,24 @@ fn set_taskbar_icon(window: &tauri::WebviewWindow, icon: &tauri::image::Image<'_
     }
 }
 
+/// WebView2's own `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, added to wry's defaults. wry always
+/// passes its defaults explicitly, and recent WebView2 runtimes then ignore the variable, so the
+/// end-to-end tests' `--remote-debugging-port` never reached the browser. Honouring it here only
+/// restores what WebView2 itself documents; without the variable the window is unchanged.
+fn webview2_browser_args() -> Option<String> {
+    let extra = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok()?;
+    let extra = extra.trim();
+    if extra.is_empty() {
+        return None;
+    }
+    // wry's defaults (see `WebViewBuilderExtWindows::with_additional_browser_args`); autoplay is
+    // on in Tauri's window defaults.
+    Some(format!(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+         --autoplay-policy=no-user-gesture-required {extra}"
+    ))
+}
+
 pub fn run() {
     let mut builder = tauri::Builder::default();
     // A second launch (a `perseus-app://` link, or the shortcut again) hands over to the running
@@ -151,6 +169,22 @@ pub fn run() {
             ));
             app.manage(RecentStore::load(data_dir.join("recents.json")));
             app.manage(Folders::new(data_dir.join("last-folder.txt")));
+
+            // The main window is built here rather than by Tauri from the configuration
+            // (`"create": false`), so that WebView2 can be given extra arguments.
+            let config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .cloned()
+                .ok_or("tauri.conf.json has no main window")?;
+            let mut window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+            if let Some(args) = webview2_browser_args() {
+                window = window.additional_browser_args(&args);
+            }
+            window.build()?;
 
             // The window (its title bar and its taskbar button) carries the white mark, which reads
             // on the dark chrome; the executable's own icon (`icons/icon.ico`) is the colour logo.
