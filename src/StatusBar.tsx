@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
 import { CircleAlert, GitCommitVertical, GitPullRequest, User } from "lucide-react";
 import pkg from "../package.json";
 import type { RepoInfo } from "./ipc";
@@ -30,7 +30,9 @@ interface Props {
 function useAppVersion(): string {
   const [version, setVersion] = useState<string>(pkg.version);
   useEffect(() => {
-    getVersion().then(setVersion).catch(() => undefined);
+    invoke<{ version: string }>("app_info")
+      .then((info) => setVersion(info.version))
+      .catch(() => undefined);
   }, []);
   return version;
 }

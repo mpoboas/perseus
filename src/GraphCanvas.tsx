@@ -24,7 +24,7 @@ const LANE_W = 22;
 const PAD = 12;
 const MAX_GRAPH_LANES = 12;
 /** The narrowest the message column gets before the author and date columns give way. */
-const MIN_MESSAGE_W = 200;
+const MIN_MESSAGE_W = 150;
 /** Merge commits are small solid dots; every other commit is an avatar disc. */
 const NODE_R = 5.5;
 const AVATAR_R = 10;

@@ -7,22 +7,24 @@ export function WindowControls() {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
-    let off: (() => void) | undefined;
     let gone = false;
-    try {
-      const win = getCurrentWindow();
-      const sync = () => void win.isMaximized().then((m) => !gone && setMaximized(m)).catch(() => undefined);
-      sync();
-      void win
-        .onResized(sync)
-        .then((un) => (gone ? un() : (off = un)))
-        .catch(() => undefined);
-    } catch {
-      // Not running inside Tauri (a plain browser): the buttons simply do nothing.
-    }
+    // The page's own resize event: maximizing or restoring always resizes the web view, and it
+    // needs no event subscription through the IPC allowlist.
+    const sync = () => {
+      try {
+        void getCurrentWindow()
+          .isMaximized()
+          .then((m) => !gone && setMaximized(m))
+          .catch(() => undefined);
+      } catch {
+        // Not running inside Tauri (a plain browser): the buttons simply do nothing.
+      }
+    };
+    sync();
+    window.addEventListener("resize", sync);
     return () => {
       gone = true;
-      off?.();
+      window.removeEventListener("resize", sync);
     };
   }, []);
 
