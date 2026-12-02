@@ -69,7 +69,7 @@ matrix. Tiers follow the comparison's build order; the size is a rough estimate.
   graph; undoing a push (deliberately not done).
 - Hosting: uploading a generated SSH public key to GitHub/GitLab (planned in Phase 13, not found in
   the code); a GitHub Actions workflow browser; conflict warnings about other people's branches.
-- Shell: the status bar does not show a paused merge/rebase (the Changes tab banner does).
+- Shell: the status bar does not show a paused merge/rebase (the working-tree banner does).
 - Not checked in this pass: conflict badges on the graph while an operation is paused.
 
 **Verification debt (built, but not proven where it matters)**
@@ -191,7 +191,7 @@ dialogs. Checked in the running dev app (dark and light) and in a release build,
 console messages are the two known isolation-iframe CSP entries (see `docs/security.md`).
 
 **Not yet done.**
-- The status bar does not show an in-progress merge/rebase; the Changes tab banner does.
+- The status bar does not show an in-progress merge/rebase; the working-tree banner does.
 - Keyboard-only use of every flow and contrast ratios were not audited formally; focus rings,
   roles and labels are in place, but a real accessibility pass belongs with Phase 15.
 - Colors for the "gone" upstream and conflict states were judged by eye only.

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { crc32, deflateSync } from "node:zlib";
-import { git, launch, makeFixture, rowPoint, scratchDir } from "./harness.mjs";
+import { git, launch, makeFixture, openWorkingTree, rowPoint, scratchDir, waitForChanges } from "./harness.mjs";
 
 /** Waits until `check` is true, for state that git or the file system settles a moment after a click. */
 async function until(check, what, ms = 10000) {
@@ -95,12 +95,12 @@ describe("Perseus", () => {
 
   it("notices an external file edit without any refresh", async () => {
     writeFileSync(join(repo, "a.txt"), "edited outside the app\n");
-    // The Changes badge appears once the watcher reports and the status reloads.
-    await page.locator('[role="tab"]', { hasText: "Changes" }).locator(".badge").waitFor({ timeout: 8000 });
+    // The working-tree row appears once the watcher reports and the status reloads.
+    await waitForChanges(page);
   });
 
   it("stages a file and commits it", async () => {
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
+    await openWorkingTree(page);
     // The box flips only after git has staged the file and the status reloaded.
     await page.getByLabel("Stage a.txt").click();
     await page.getByLabel("Unstage a.txt").waitFor();
@@ -113,7 +113,7 @@ describe("Perseus", () => {
 
   it("stashes working changes from the dialog and applies them again", async () => {
     writeFileSync(join(repo, "b.txt"), "work in progress\n");
-    await page.locator('[role="tab"]', { hasText: "Changes" }).locator(".badge").waitFor({ timeout: 8000 });
+    await openWorkingTree(page);
     await page.getByRole("button", { name: "Stash changes…" }).click();
     await page.getByLabel("Message (optional)").fill("e2e stash");
     await page.getByRole("dialog").getByRole("button", { name: "Stash", exact: true }).click();
@@ -172,7 +172,7 @@ describe("Perseus", () => {
     git(repo, "commit", "-q", "-m", "Add long.txt");
     writeFileSync(join(repo, "long.txt"), numbered({ 2: "CHANGED 2", 28: "CHANGED 28" }));
 
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
+    await openWorkingTree(page);
     await page.locator(".file-main", { hasText: "long.txt" }).first().click();
     await page.getByRole("button", { name: "Stage hunk" }).last().click();
     await page.getByText("Staged this hunk").waitFor();
@@ -192,8 +192,8 @@ describe("Perseus", () => {
   });
 
   it("pre-fills the commit box when amending and appends co-author trailers", async () => {
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
-    await page.getByLabel("Amend the last commit").check();
+    await openWorkingTree(page);
+    await page.getByLabel("Amend previous commit").check();
     await page.getByLabel("Commit summary").waitFor();
     await page.waitForFunction(() => document.querySelector('[aria-label="Commit summary"]').value === "Edit long.txt");
 
@@ -208,7 +208,6 @@ describe("Perseus", () => {
   it("shows a file's history and blame", async () => {
     const { x, y } = await rowPoint(page, 0);
     await page.mouse.click(x, y);
-    await page.locator('[role="tab"]', { hasText: "Commit" }).click();
     await page.getByLabel("History of long.txt").click({ force: true, timeout: 6000 }).catch(async (e) => {
       if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, "history-fail.png") });
       throw e;
@@ -447,7 +446,7 @@ describe("Perseus", () => {
     git(repo, "add", "calc.js");
     git(repo, "commit", "-q", "-m", "Add calc.js");
     writeFileSync(join(repo, "calc.js"), "const price = 4;\nexport default price;\n");
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
+    await openWorkingTree(page);
     await page.locator(".file-main", { hasText: "calc.js" }).first().click();
     await page.locator(".diff-line.add .tok-kw", { hasText: "const" }).waitFor();
     await page.locator(".diff-line.add .chg", { hasText: "4" }).waitFor();
@@ -471,7 +470,7 @@ describe("Perseus", () => {
     git(repo, "add", "logo.png");
     git(repo, "commit", "-q", "-m", "Add logo.png");
     writeFileSync(join(repo, "logo.png"), png(4, 4, [40, 60, 220]));
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
+    await openWorkingTree(page);
     await page.locator(".file-main", { hasText: "logo.png" }).first().click();
     await page.getByText("2×2", { exact: false }).first().waitFor();
     await page.getByText("4×4", { exact: false }).first().waitFor();
@@ -960,7 +959,7 @@ describe("Perseus with worktrees, submodules and big files", () => {
     await page.getByRole("button", { name: "Exit Settings" }).click();
     writeFileSync(join(repo, "big.bin"), Buffer.alloc(2 * 1024 * 1024, 7));
     git(repo, "add", "big.bin");
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
+    await openWorkingTree(page);
     await page.getByText(/staged file is very large/).waitFor({ timeout: 10000 });
   });
 

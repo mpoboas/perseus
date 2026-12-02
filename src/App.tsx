@@ -183,10 +183,8 @@ import { setAvatarRepo } from "./lib/avatars";
 import { undoName } from "./lib/format";
 import { perseusLink, repoLabel, restoreTabs, swapTabSets, type TabSets } from "./lib/repos";
 import { layoutMenu } from "./menuLayout";
-import { Badge, Menu, type MenuItem, Splitter, useToast } from "./ui";
+import { Menu, type MenuItem, Splitter, useToast } from "./ui";
 import { Welcome } from "./Welcome";
-
-type Tab = "commit" | "changes";
 
 interface ActOptions {
   /** Toast shown when the action succeeds (quiet by default). */
@@ -277,7 +275,6 @@ function App() {
   const [lastError, setLastError] = useState<{ title: string; detail: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState("");
-  const [tab, setTab] = useState<Tab>("commit");
   const [selected, setSelected] = useState<number | "wip" | null>(null);
   const [detail, setDetail] = useState<CommitDetail | null>(null);
   const [files, setFiles] = useState<FileChange[]>([]);
@@ -384,9 +381,12 @@ function App() {
       try {
         const s = await repoStatus(info.id);
         if (repoRef.current?.id !== info.id) return;
-        // A merge/rebase/cherry-pick that stopped on conflicts needs the Changes tab: that is
+        // A merge/rebase/cherry-pick that stopped on conflicts needs the working-tree view: that is
         // where Abort and Continue live. Only jump on the transition, not on every refresh.
-        if (s.operation && !wasInOperation.current) setTab("changes");
+        if (s.operation && !wasInOperation.current) {
+          setSelected("wip");
+          setPicked([]);
+        }
         wasInOperation.current = !!s.operation;
         setStatus(s);
       } catch (e) {
@@ -1069,7 +1069,7 @@ function App() {
         title: `Merge ${branch} into ${into}`,
         description:
           `Checks out ${into}, then brings the commits of ${branch} into it. Git fast-forwards when it can and otherwise ` +
-          "creates a merge commit. If there are conflicts you can resolve them or abort from the Changes tab.",
+          "creates a merge commit. If there are conflicts you can resolve them or abort from the working-tree view.",
         confirmLabel: "Merge",
         run: {
           type: "ui",
@@ -1399,7 +1399,6 @@ function App() {
     setStatus(null);
     setDiff(null);
     setSelected(null);
-    setTab("commit");
     setHosting(null);
     setPulls([]);
     setIssues([]);
@@ -1522,7 +1521,6 @@ function App() {
     (row: number, keepPicked = false) => {
       if (!keepPicked) setPicked([]);
       setSelected(row);
-      setTab("commit");
       const commit = store.current.rows[row];
       if (!repo || !commit) return;
       const seq = ++detailSeq.current;
@@ -1610,7 +1608,6 @@ function App() {
   const selectWip = useCallback(() => {
     setSelected("wip");
     setPicked([]);
-    setTab("changes");
   }, []);
 
   const jumpTo = useCallback(
@@ -1793,16 +1790,24 @@ function App() {
   // ---- Derived data for the graph ----
 
   const wip = useMemo<WipSummary | null>(() => {
-    if (!status || status.entries.length === 0) return null;
+    // A merge stopped on conflicts keeps the row even with nothing listed: Continue and Abort live there.
+    if (!status || (status.entries.length === 0 && !status.operation)) return null;
     let additions = 0;
     let deletions = 0;
+    let added = 0;
+    let modified = 0;
+    let deleted = 0;
     for (const e of status.entries) {
+      const code = e.untracked ? "A" : (e.index ?? e.worktree ?? "M");
+      if (code === "A") added++;
+      else if (code === "D") deleted++;
+      else modified++;
       for (const s of [e.index_stats, e.worktree_stats]) {
         additions += s?.additions ?? 0;
         deletions += s?.deletions ?? 0;
       }
     }
-    return { files: status.entries.length, additions, deletions };
+    return { files: status.entries.length, additions, deletions, added, modified, deleted };
   }, [status]);
 
   // The working-tree row only exists while there are changes; drop a stale selection of it.
@@ -1936,6 +1941,7 @@ function App() {
         });
       if (hosting) add({ id: "hosting-refresh", title: "Refresh pull requests and issues", group: "Actions", icon: History, run: () => repoRef.current && void loadHosting(repoRef.current) });
       add({ id: "search", title: "Search commits…", group: "Actions", icon: Search, shortcut: keys.search[0], run: () => setSearchOpen(true) });
+      if (wip) add({ id: "show-wip", title: "Show uncommitted changes", group: "Actions", icon: Pencil, run: selectWip });
       add({ id: "stash", title: "Stash changes…", group: "Actions", icon: Archive, run: () => setStashOpen(true) });
       add({ id: "patch-export", title: "Export unstaged changes as a patch…", group: "Actions", icon: Archive, run: () => void doExportPatch({ source: "worktree", staged: false }) });
       add({ id: "patch-export-staged", title: "Export staged changes as a patch…", group: "Actions", icon: Archive, run: () => void doExportPatch({ source: "worktree", staged: true }) });
@@ -2020,11 +2026,10 @@ function App() {
     return out;
     // The closures above read current state; the palette is rebuilt whenever any of it changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, status, refs, profiles, recents, sidebarOpen, busy, cancellable, keys, zoom]);
+  }, [repo, status, refs, profiles, recents, sidebarOpen, busy, cancellable, keys, zoom, wip]);
 
   const menuItems = (actions: GraphAction[]): MenuItem[] => layoutMenu(actions, status?.branch ?? null);
 
-  const changeCount = status?.entries.length ?? 0;
   const publish = !!status?.branch && !status.upstream;
   const maxDiffH = Math.max(160, window.innerHeight - 280);
 
@@ -2300,19 +2305,10 @@ function App() {
             onChange={setRightW}
           />
           <aside className="pane pane-right" style={{ width: rightW }}>
-            <div className="tabs" role="tablist" aria-label="Details">
-              <button role="tab" aria-selected={tab === "commit"} onClick={() => setTab("commit")}>
-                Commit
-              </button>
-              <button role="tab" aria-selected={tab === "changes"} onClick={() => setTab("changes")}>
-                Changes
-                {changeCount > 0 && <Badge tone="accent">{changeCount}</Badge>}
-              </button>
-            </div>
-            <div className="tab-panel" role="tabpanel">
-              {tab === "commit" ? (
+            <div className="tab-panel">
+              {selected !== "wip" ? (
                 <DetailPanel
-                  detail={detail}
+                  detail={selected === null ? null : detail}
                   files={files}
                   loading={detailLoading}
                   error={detailError}
