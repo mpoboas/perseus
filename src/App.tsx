@@ -310,6 +310,7 @@ function App() {
     // The browser pane (`pnpm dev`) has no backend to ask; there the call simply fails and the page stays at 100%.
     setZoom(zoom / 100).catch(() => undefined);
   }, [zoom]);
+  const [sidebarRail, setSidebarRail] = usePref("sidebarRail", false);
   const [sidebarW, setSidebarW] = usePref("layout.sidebarW", 248);
   const [rightW, setRightW] = usePref("layout.rightW", 380);
   const [diffH, setDiffH] = usePref("layout.diffH", 320);
@@ -2122,8 +2123,11 @@ function App() {
         <div className="workspace">
           {sidebarOpen && (
             <>
-              <aside className="pane pane-side" style={{ width: sidebarW }}>
+              <aside className="pane pane-side" style={{ width: sidebarRail ? 40 : sidebarW }}>
                 <Sidebar
+                  repoPath={repo.path}
+                  rail={sidebarRail}
+                  onRailChange={setSidebarRail}
                   refs={refs}
                   stashes={stashes}
                   hidden={new Set(filter.hidden)}
@@ -2140,6 +2144,9 @@ function App() {
                   extras={
                     <ExtrasSections
                       repoId={repo.id}
+                      repoPath={repo.path}
+                      rail={sidebarRail}
+                      onLeaveRail={() => setSidebarRail(false)}
                       version={refs}
                       busy={!!busy}
                       onOpen={(p) => void openNested(p)}
@@ -2192,7 +2199,7 @@ function App() {
                   onMenu={onRefMenu}
                 />
               </aside>
-              <Splitter
+              {!sidebarRail && <Splitter
                 orientation="vertical"
                 label="Resize sidebar"
                 value={sidebarW}
@@ -2200,7 +2207,7 @@ function App() {
                 max={440}
                 reset={248}
                 onChange={setSidebarW}
-              />
+              />}
             </>
           )}
 

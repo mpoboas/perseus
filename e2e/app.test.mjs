@@ -21,6 +21,13 @@ async function until(check, what, ms = 10000) {
 /** Lets the app finish refreshing after an action (file-watcher events arrive a moment later). */
 const settle = (ms = 1500) => new Promise((r) => setTimeout(r, ms));
 
+/** The sidebar starts with only Local open: opens the section with this heading if it is collapsed. */
+async function openSection(page, name) {
+  const head = page.locator(".side-head", { hasText: name }).first();
+  await head.waitFor();
+  if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+}
+
 /** A solid-colour PNG of the given size, built by hand so the tests need no image files. */
 function png(width, height, [r, g, b]) {
   const chunk = (type, data) => {
@@ -113,6 +120,7 @@ describe("Perseus", () => {
     await page.getByText("Changes stashed").waitFor();
     assert.equal(git(repo, "status", "--porcelain").trim(), "", "the working tree is clean again");
     await page.getByRole("button", { name: /Stashes/ }).waitFor();
+    await openSection(page, "Stashes");
 
     await page.locator(".side-row", { hasText: "e2e stash" }).click({ button: "right" });
     await page.getByRole("menuitem", { name: /Pop/ }).click();
@@ -797,6 +805,7 @@ describe("Perseus using Gitflow", () => {
     writeFileSync(join(repo, "login.txt"), "login\n");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "add login");
+    await openSection(page, "Gitflow");
     await page.getByRole("button", { name: "Finish feature login" }).click({ force: true });
     await page.getByRole("button", { name: "Finish feature", exact: true }).click();
     await page.getByText("Finished feature login").waitFor();
@@ -932,6 +941,8 @@ describe("Perseus with worktrees, submodules and big files", () => {
     await page.getByText(/2 commits/).waitFor();
     await page.getByRole("button", { name: /Worktrees/ }).waitFor();
     await page.getByRole("button", { name: /Submodules/ }).waitFor();
+    await openSection(page, "Worktrees");
+    await openSection(page, "Submodules");
     await page.locator(".side-row", { hasText: "vendor/lib" }).waitFor();
   });
 
@@ -994,6 +1005,7 @@ describe("Perseus with worktrees, submodules and big files", () => {
     await page.getByText(/Submodule added/).waitFor({ timeout: 20000 });
 
     assert.deepEqual(git(repo, "diff", "--cached", "--name-only").trim().split("\n").sort(), [".gitmodules", "second-lib"]);
+    await openSection(page, "Submodules");
     await page.locator(".side-row", { hasText: "second-lib" }).waitFor();
   });
 });

@@ -2,10 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronDown, ChevronRight, FileStack, FolderGit2, GitFork, GitMerge, Package, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { type FlowKind, type FlowStatus, type LfsStatus, type Submodule, type Worktree, flowStatus, lfsStatus, lfsTrack, listSubmodules, listWorktrees } from "./ipc";
 import { usePref } from "./lib/prefs";
+import { repoKey } from "./settings/keys";
 import { IconButton } from "./ui";
 
 interface Props {
   repoId: number;
+  /** Path of the repository: which sections are open is remembered per repository (shared with the Sidebar). */
+  repoPath: string;
+  /** Icon-rail mode: render only a button per section, with its count. */
+  rail?: boolean;
+  /** Leaves the rail mode, after a rail button opened its section. */
+  onLeaveRail?: () => void;
   /** Changes whenever the repository is reloaded, so these lists follow along. */
   version: unknown;
   busy: boolean;
@@ -27,13 +34,16 @@ const STATE_HINT: Record<Submodule["state"], string> = {
 };
 
 /** Submodules, linked worktrees and Git LFS: shown only for repositories that use them. */
-export function ExtrasSections({ repoId, version, busy, onOpen, onUpdateSubmodules, onAddSubmodule, onFlowStart, onFlowFinish, onRemoveWorktree, onTrackLfs }: Props) {
+/** The section a rail button asked for; scrolled into view once the full sidebar has rendered it. */
+let pendingReveal: string | null = null;
+
+export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, version, busy, onOpen, onUpdateSubmodules, onAddSubmodule, onFlowStart, onFlowFinish, onRemoveWorktree, onTrackLfs }: Props) {
   const [submodules, setSubmodules] = useState<Submodule[]>([]);
   const [worktrees, setWorktrees] = useState<Worktree[]>([]);
   const [lfs, setLfs] = useState<LfsStatus | null>(null);
   const [flow, setFlow] = useState<FlowStatus | null>(null);
   const [pattern, setPattern] = useState("");
-  const [collapsed, setCollapsed] = usePref<Record<string, boolean>>("sidebar.extras.collapsed", {});
+  const [open, setOpen] = usePref<Record<string, boolean>>(repoKey(repoPath, "sidebarOpen"), {});
 
   useEffect(() => {
     let live = true;
@@ -49,10 +59,10 @@ export function ExtrasSections({ repoId, version, busy, onOpen, onUpdateSubmodul
     };
   }, [repoId, version]);
 
-  const toggle = useCallback((id: string) => setCollapsed((c) => ({ ...c, [id]: !c[id] })), [setCollapsed]);
+  const toggle = useCallback((id: string) => setOpen((o) => ({ ...o, [id]: !o[id] })), [setOpen]);
   const head = (id: string, icon: React.ReactNode, title: string, count: number) => (
-    <button className="side-head" aria-expanded={!collapsed[id]} onClick={() => toggle(id)}>
-      {collapsed[id] ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+    <button className="side-head" aria-expanded={!!open[id]} onClick={() => toggle(id)}>
+      {open[id] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
       {icon}
       <span>{title}</span>
       <span className="side-count">{count}</span>
@@ -67,12 +77,52 @@ export function ExtrasSections({ repoId, version, busy, onOpen, onUpdateSubmodul
       ]
     : [];
   const showLfs = lfs !== null && (lfs.patterns.length > 0 || lfs.installed);
+
+  useEffect(() => {
+    if (rail || !pendingReveal) return;
+    const el = document.getElementById(`side-sec-${pendingReveal}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "start" });
+    pendingReveal = null;
+  });
+
+  if (rail) {
+    const items = [
+      { id: "submodules", title: "Submodules", icon: Package, n: submodules.length, show: submodules.length > 0 },
+      { id: "flow", title: "Gitflow", icon: GitMerge, n: flowGroups.reduce((t, g) => t + g.names.length, 0), show: !!flow?.initialized },
+      { id: "worktrees", title: "Worktrees", icon: GitFork, n: worktrees.length, show: worktrees.length > 1 },
+      { id: "lfs", title: "Git LFS", icon: FileStack, n: lfs?.patterns.length ?? 0, show: showLfs },
+    ];
+    return (
+      <>
+        {items
+          .filter((i) => i.show)
+          .map(({ id, title, icon: Icon, n }) => (
+            <button
+              key={id}
+              className="rail-item"
+              aria-label={`${title}, ${n}`}
+              title={`${title} (${n})`}
+              onClick={() => {
+                setOpen((o) => ({ ...o, [id]: true }));
+                pendingReveal = id;
+                onLeaveRail?.();
+              }}
+            >
+              <Icon size={16} />
+              <span className="rail-count">{n}</span>
+            </button>
+          ))}
+      </>
+    );
+  }
+
   return (
     <>
       {submodules.length > 0 && (
-        <section className="side-section">
+        <section id="side-sec-submodules" className="side-section">
           {head("submodules", <Package size={14} />, "Submodules", submodules.length)}
-          {!collapsed.submodules && (
+          {open.submodules && (
             <ul>
               {submodules.map((s) => (
                 <li key={s.path}>
@@ -104,9 +154,9 @@ export function ExtrasSections({ repoId, version, busy, onOpen, onUpdateSubmodul
         </section>
       )}
       {flow?.initialized && (
-        <section className="side-section">
+        <section id="side-sec-flow" className="side-section">
           {head("flow", <GitMerge size={14} />, "Gitflow", flow.features.length + flow.releases.length + flow.hotfixes.length)}
-          {!collapsed.flow && (
+          {open.flow && (
             <ul>
               {flowGroups.map((g) => (
                 <li key={g.kind} className="flow-group">
@@ -134,9 +184,9 @@ export function ExtrasSections({ repoId, version, busy, onOpen, onUpdateSubmodul
         </section>
       )}
       {worktrees.length > 1 && (
-        <section className="side-section">
+        <section id="side-sec-worktrees" className="side-section">
           {head("worktrees", <GitFork size={14} />, "Worktrees", worktrees.length)}
-          {!collapsed.worktrees && (
+          {open.worktrees && (
             <ul>
               {worktrees.map((w) => (
                 <li key={w.path} className="side-row-wrap">
@@ -161,9 +211,9 @@ export function ExtrasSections({ repoId, version, busy, onOpen, onUpdateSubmodul
         </section>
       )}
       {showLfs && (
-        <section className="side-section">
+        <section id="side-sec-lfs" className="side-section">
           {head("lfs", <FileStack size={14} />, "Git LFS", lfs.patterns.length)}
-          {!collapsed.lfs && (
+          {open.lfs && (
             <ul>
               {lfs.patterns.map((p) => (
                 <li key={p} className="side-note selectable">
