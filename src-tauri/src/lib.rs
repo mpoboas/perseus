@@ -25,6 +25,7 @@ use ipc::hosting_commands::{self, HostingState};
 use ipc::link_commands;
 use ipc::oauth_commands::{self, OAuthFlows};
 use ipc::signing_commands::{self, DataDir};
+use ipc::update_commands::{self, UpdateState};
 use ipc::{
     commands, patch_commands, profile_commands, protocol, recent_commands, repo_commands,
     rewrite_commands, watch_commands,
@@ -132,10 +133,12 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
         .manage(OAuthFlows::default())
         .manage(HostingState::default())
         .manage(links::LinkState::default())
+        .manage(UpdateState::default())
         .setup(|app| {
             // Git and ssh ask their questions through this window.
             let broker = Arc::new(askpass::Broker::default());
@@ -313,6 +316,8 @@ pub fn run() {
             link_commands::links_registered,
             watch_commands::watch_repo,
             watch_commands::unwatch_repo,
+            update_commands::check_update,
+            update_commands::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

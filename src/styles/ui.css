@@ -580,3 +580,38 @@
 .splitter:focus-visible {
   outline: none;
 }
+
+/* "Perseus X.Y.Z is available": bottom right, opposite the toasts. */
+.update-banner {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--statusbar-h) + 14px);
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--info);
+  box-shadow: var(--shadow-pop);
+  animation: pop-in var(--dur) var(--ease);
+}
+.update-banner-icon {
+  flex: none;
+  color: var(--info);
+}
+.update-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+.update-banner-text strong {
+  font-weight: 600;
+}
+.update-banner-text p {
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 12px;
+}

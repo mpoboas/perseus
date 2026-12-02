@@ -2,6 +2,21 @@ import type { en } from "./en";
 
 /** European Portuguese. A key left out falls back to English; `i18n.test.ts` checks that none is missing, since this is the fully translated set. */
 export const ptPT: Partial<Record<keyof typeof en, string>> = {
+  // ---- Atualizações (aviso, Definições → Geral, paleta de comandos)
+  "update.available": "O Perseus {version} está disponível",
+  "update.restart": "Reiniciar para atualizar",
+  "update.later": "Mais tarde",
+  "update.installing": "A atualizar para o Perseus {version}…",
+  "update.installFailed": "Não foi possível instalar a atualização: {error}",
+  "update.retry": "Tentar de novo",
+  "update.check": "Procurar atualizações",
+  "update.upToDate": "O Perseus está atualizado",
+  "update.checkFailed": "Não foi possível procurar atualizações",
+  "update.section": "Atualizações",
+  "update.version": "Versão {version}",
+  "update.auto": "Procurar atualizações automaticamente",
+  "update.autoHint": "Pouco depois de abrir e a cada seis horas, o Perseus pergunta ao GitHub se há uma versão nova. As atualizações são assinadas e só são instaladas quando escolher Reiniciar para atualizar.",
+
   // ---- Welcome screen
   "welcome.tagline": "Um cliente Git visual, rápido e gratuito. Todas as funcionalidades, todos os repositórios, sem pagar.",
   "welcome.open": "Abrir repositório",

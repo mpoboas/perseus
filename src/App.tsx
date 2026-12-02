@@ -38,6 +38,8 @@ import {
 import { type Endpoint, type GraphAction, type Head, dropActions, menuActions } from "./actions";
 import { ChangesPanel } from "./ChangesPanel";
 import { CommandPalette, type PaletteItem } from "./CommandPalette";
+import { UpdateBanner, checkForUpdatesNow } from "./UpdateBanner";
+import { t } from "./i18n";
 import { CommitStore } from "./commitStore";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { FileHistoryDialog } from "./FileHistoryDialog";
@@ -1904,6 +1906,7 @@ function App() {
     add({ id: "open", title: "Open repository…", group: "Actions", icon: FolderOpen, shortcut: keys.open[0], run: () => void open() });
     add({ id: "clone", title: "Clone a repository…", group: "Actions", icon: Download, run: () => setCloneOpen(true) });
     add({ id: "init", title: "Create a new repository…", group: "Actions", icon: FolderPlus, run: () => setCreateOpen(true) });
+    add({ id: "check-updates", title: t("update.check"), group: "Actions", icon: RefreshCw, run: () => void checkForUpdatesNow(t, toast) });
     if (repo) {
       add({ id: "fetch", title: "Fetch", group: "Actions", icon: RefreshCw, run: () => void gitOp("Fetching…", fetchOp(), { done: "Fetch complete", fail: "Fetch failed" }) });
       if (status?.upstream)
@@ -2394,6 +2397,7 @@ function App() {
           predict={predictFor}
         />
       )}
+      <UpdateBanner />
       {paletteOpen && (
         <CommandPalette items={paletteItems} onClose={() => setPaletteOpen(false)} onGotoCommit={gotoCommit} />
       )}

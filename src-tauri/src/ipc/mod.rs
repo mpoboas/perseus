@@ -13,4 +13,5 @@ pub mod recent_commands;
 pub mod repo_commands;
 pub mod rewrite_commands;
 pub mod signing_commands;
+pub mod update_commands;
 pub mod watch_commands;

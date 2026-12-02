@@ -99,6 +99,8 @@
     "allow-register-links",
     "allow-links-registered",
     "allow-watch-repo",
-    "allow-unwatch-repo"
+    "allow-unwatch-repo",
+    "allow-check-update",
+    "allow-install-update"
   ]
 }

@@ -28,6 +28,43 @@ notes are that CHANGELOG section plus the download and first-launch instructions
 IDs come from the repository variables `PERSEUS_GITHUB_CLIENT_ID` and `PERSEUS_GITLAB_CLIENT_ID`
 (*Settings → Secrets and variables → Actions → Variables*); without them the app offers only a token.
 
+### Automatic updates
+
+Installed copies (0.2.0 and later) update themselves through Tauri's updater
+(`tauri-plugin-updater`). Shortly after start-up and every six hours, unless turned off in
+*Settings → General → Updates*, the app fetches
+`https://github.com/mpoboas/perseus/releases/latest/download/latest.json` (`plugins.updater` in
+`tauri.conf.json`). When the version there is newer it shows "Perseus X.Y.Z is available — Restart to
+update"; that button downloads the bundle, checks its signature against `plugins.updater.pubkey`,
+installs it and relaunches. *Check for updates* is also in the command palette and in Settings. The
+check and install run in Rust (`check_update` / `install_update`), so the isolation allowlist still
+lets through app commands only.
+
+The release workflow makes this work:
+
+- The build job passes `--config src-tauri/tauri.release.conf.json`, which turns on
+  `bundle.createUpdaterArtifacts`, and signs the updater bundles with the repository secrets
+  `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It is not on in
+  `tauri.conf.json` itself, so CI and local builds need no key.
+- It uploads each bundle with its `.sig`: `Perseus_X.Y.Z_x64-setup.exe` (Windows), the universal
+  `Perseus.app.tar.gz` (renamed `Perseus_X.Y.Z_universal.app.tar.gz`, serving both Mac architectures),
+  the `.AppImage`, and the `.deb` when it is signed.
+- The publish job runs `scripts/updater-manifest.mjs`, which writes `latest.json` (version, the
+  CHANGELOG section as notes, `pub_date`, and a URL and signature for `darwin-aarch64`,
+  `darwin-x86_64`, `windows-x86_64` and `linux-x86_64`, plus the installer-specific keys) and fails if
+  one of those four has no signed bundle. `latest.json` is attached to the release, so
+  `releases/latest/download/latest.json` always points at the newest one.
+
+The updater key pair was made with `pnpm tauri signer generate`. The private key and its password
+live outside the repository (with the owner, backed up) and in the two secrets above; the public key
+is in `tauri.conf.json`. **Losing the private key means existing installs can never update again**:
+a new key needs a new public key in the app, which users would have to install by hand. Draft or
+pre-release GitHub releases are not "latest", so they are not offered to anyone.
+
+To try an update end to end: install the previous release, bump the version, add its CHANGELOG
+section, merge, tag and push; within a few seconds of starting, the old install should offer the new
+version (or use *Check for updates*).
+
 For a universal macOS build locally: `rustup target add x86_64-apple-darwin`, then
 `pnpm tauri build --target universal-apple-darwin --bundles dmg`. `scripts/prepare-helper.mjs`
 builds the helpers for both architectures and joins them with `lipo`.
@@ -49,7 +86,6 @@ builds the helpers for both architectures and joins them with `lipo`.
 |---|---|
 | **Windows code signing** (Authenticode certificate or Azure Trusted Signing) | Needs a paid identity; unsigned installers trigger SmartScreen |
 | **macOS signing and notarization** | Needs an Apple Developer account (Developer ID certificate, app-specific password or API key) |
-| **Auto-update** | Needs a Tauri updater key pair (the private key must stay secret), an update manifest host (GitHub Releases is the plan), and a review of the extra capability and CSP entries it requires. Nothing is wired yet |
 | **Publishing the repository** | The `birth` branch is local; where and when to publish (public or private first) is the owner's call |
 | **Name and branding check** | Bundle identifier `dev.perseus.app` is a placeholder; trademark and domain were not checked |
 | **Hands-on macOS and Linux verification** | macOS: built, tests pass, release app launched; installing from the `.dmg` on a clean machine, the Keychain prompts, opening a link, and a long session are still to be done. Linux needs the hardware: keychain backends (Secret Service may be missing), WebKit canvas rendering and HiDPI are unverified |
@@ -64,5 +100,5 @@ cannot be verified". Right-click `Perseus.app` → Open → Open, once. Say so i
 ## Signing secrets
 
 When certificates exist, store them only as GitHub Actions secrets (never in the repository) and
-sign in the release job, not in the per-push builds. The updater private key gets the same
-treatment and a documented recovery plan: losing it means existing installs can never update.
+sign in the release job, not in the per-push builds. The updater private key is already
+stored that way (see *Automatic updates*); keep the owner's backup current.

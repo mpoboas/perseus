@@ -98,6 +98,8 @@ const COMMANDS: &[&str] = &[
     "links_registered",
     "watch_repo",
     "unwatch_repo",
+    "check_update",
+    "install_update",
 ];
 
 /// Variables taken from `.env` at the repository root and compiled into the app.
