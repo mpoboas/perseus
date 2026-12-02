@@ -314,7 +314,7 @@ function App() {
   const [diffPlace] = usePref<"inplace" | "below">(KEYS.diffPlace, "inplace");
   const [diffH, setDiffH] = usePref("layout.diffH", 320);
   const [authorW, setAuthorW] = usePref("layout.authorW", 170);
-  const [dateW, setDateW] = usePref("layout.dateW", 150);
+  const [dateW, setDateW] = usePref("layout.dateW", 180);
   const [refsW, setRefsW] = usePref("layout.refsW", 190);
   const [dateStyle] = usePref<"absolute" | "relative">(KEYS.dateStyle, "absolute");
   const [showRefs] = usePref<boolean>(KEYS.graphRefs, true);

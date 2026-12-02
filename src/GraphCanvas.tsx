@@ -23,6 +23,8 @@ import { KEYS } from "./settings/keys";
 const LANE_W = 22;
 const PAD = 12;
 const MAX_GRAPH_LANES = 12;
+/** The narrowest the message column gets before the author and date columns give way. */
+const MIN_MESSAGE_W = 200;
 /** Merge commits are small solid dots; every other commit is an avatar disc. */
 const NODE_R = 5.5;
 const AVATAR_R = 10;
@@ -257,6 +259,7 @@ export function GraphCanvas({
   const size = useRef({ w: 800, h: 600 });
   const [viewH, setViewH] = useState(600);
   const [scrollbarW, setScrollbarW] = useState(0);
+  const [paneW, setPaneW] = useState(0);
   const [graphW, setGraphW] = useState(PAD * 2 + LANE_W);
   // The rows on screen, so the same rows can be offered to screen readers as a list (see below).
   const [win, setWin] = useState({ first: 0, last: 0 });
@@ -282,8 +285,20 @@ export function GraphCanvas({
   // Everything the draw loop needs, kept in a ref so `draw` stays stable between renders.
   // A hidden column has no width: the others close up around it.
   const refsEff = showRefs ? refsW : 0;
-  const authEff = showAuthor ? authorW : 0;
-  const dateEff = showDate ? dateW : 0;
+  // The message keeps at least MIN_MESSAGE_W on a narrow pane: the author column gives way first,
+  // then the date, and below their minimums the author column is left out.
+  let authEff = showAuthor ? authorW : 0;
+  let dateEff = showDate ? dateW : 0;
+  if (paneW > 0) {
+    let over = authEff + dateEff - (paneW - refsEff - graphW - MIN_MESSAGE_W);
+    const cutA = over > 0 && authEff ? Math.min(over, Math.max(0, authEff - 90)) : 0;
+    authEff -= cutA;
+    over -= cutA;
+    const cutD = over > 0 && dateEff ? Math.min(over, Math.max(0, dateEff - 135)) : 0;
+    dateEff -= cutD;
+    over -= cutD;
+    if (over > 0) authEff = 0;
+  }
   const latest = useRef({ authorQuery: authorNeedle, showAvatars, count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale });
   latest.current = { authorQuery: authorNeedle, showAvatars, count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale };
 
@@ -679,6 +694,7 @@ export function GraphCanvas({
     const measure = () => {
       size.current = { w: sc.clientWidth, h: sc.clientHeight };
       setViewH(sc.clientHeight);
+      setPaneW(sc.clientWidth);
       setScrollbarW(sc.offsetWidth - sc.clientWidth);
       if (canvas.current) {
         canvas.current.style.width = `${sc.clientWidth}px`;
@@ -938,8 +954,8 @@ export function GraphCanvas({
           {t("graph.colGraph")}
         </div>
         <div className="gh-cell gh-grow">{t("graph.colMessage")}</div>
-        {showAuthor && (
-          <div className="gh-cell gh-resizable" style={{ width: authorW }}>
+        {authEff > 0 && (
+          <div className="gh-cell gh-resizable" style={{ width: authEff }}>
             <Splitter
               orientation="vertical"
               label="Resize author column"
@@ -966,15 +982,15 @@ export function GraphCanvas({
             </button>
           </div>
         )}
-        {showDate && (
-          <div className="gh-cell gh-resizable" style={{ width: dateW, paddingRight: 30 }}>
+        {dateEff > 0 && (
+          <div className="gh-cell gh-resizable" style={{ width: dateEff, paddingRight: 30 }}>
             <Splitter
               orientation="vertical"
               label="Resize date column"
               value={dateW}
               min={64}
               max={240}
-              reset={150}
+              reset={180}
               invert
               onChange={onResizeDate}
             />
@@ -1016,7 +1032,7 @@ export function GraphCanvas({
           onClose={() => setColMenu(null)}
         />
       )}
-      {filterOpen && showAuthor && (
+      {filterOpen && authEff > 0 && (
         <div className="gh-filter" style={{ right: scrollbarW + dateEff + 6 }}>
           <input
             ref={filterInput}
