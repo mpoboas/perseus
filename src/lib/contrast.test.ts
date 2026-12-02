@@ -22,6 +22,8 @@ const THEMES: Record<string, Record<string, string>> = {
   "slate light": theme([":root", ':root[data-theme="light"]']),
   "indigo dark": theme([":root", ':root[data-palette="indigo"][data-theme="dark"]']),
   "indigo light": theme([":root", ':root[data-theme="light"]', ':root[data-palette="indigo"][data-theme="light"]']),
+  "midnight dark": theme([":root", ':root[data-palette="midnight"][data-theme="dark"]']),
+  "midnight light": theme([":root", ':root[data-theme="light"]', ':root[data-palette="midnight"][data-theme="light"]']),
 };
 
 function luminance(hex: string): number {

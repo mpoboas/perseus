@@ -265,7 +265,7 @@ export function AppearancePage({ theme, onTheme }: { theme: ThemePref; onTheme: 
         <SelectRow
           label={t("appearance.colours")}
           value={palette}
-          options={PALETTES.map((p) => ({ value: p.id, label: p.label }))}
+          options={PALETTES.map((p) => ({ value: p.id, label: t(`appearance.palette.${p.id}`) }))}
           hint={t("appearance.coloursHint")}
           onChange={setPalette}
         />

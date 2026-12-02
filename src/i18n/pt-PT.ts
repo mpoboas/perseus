@@ -176,8 +176,11 @@ export const ptPT: Partial<Record<keyof typeof en, string>> = {
   "appearance.themeDark": "Escuro",
   "appearance.themeLight": "Claro",
   "appearance.colours": "Cores",
+  "appearance.palette.slate": "Ardósia",
+  "appearance.palette.indigo": "Índigo",
+  "appearance.palette.midnight": "Meia-noite",
   "appearance.coloursHint":
-    "Slate é um cinzento-azulado neutro; Indigo usa as cores do logótipo. Cada uma tem uma versão escura e outra clara, conforme o Tema.",
+    "Slate é um cinzento-azulado neutro; Indigo usa as cores do logótipo; Midnight é um cinzento-azulado frio. Cada uma tem uma versão escura e outra clara, conforme o Tema.",
   "appearance.zoom": "Zoom",
   "appearance.zoomHint": "Aumenta ou diminui tudo, como o zoom de um navegador. Os atalhos estão em Atalhos de teclado.",
   "appearance.toolbarLabels": "Mostrar o texto dos ícones da barra de ferramentas",

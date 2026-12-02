@@ -174,8 +174,11 @@ export const en = {
   "appearance.themeDark": "Dark",
   "appearance.themeLight": "Light",
   "appearance.colours": "Colours",
+  "appearance.palette.slate": "Slate",
+  "appearance.palette.indigo": "Indigo",
+  "appearance.palette.midnight": "Midnight",
   "appearance.coloursHint":
-    "Slate is neutral grey-blue; Indigo uses the logo's colours. Each has a dark and a light version, chosen by Theme.",
+    "Slate is neutral grey-blue; Indigo uses the logo's colours; Midnight is a cool blue-grey. Each has a dark and a light version, chosen by Theme.",
   "appearance.zoom": "Zoom",
   "appearance.zoomHint": "Makes everything bigger or smaller, like a browser's zoom. The shortcuts are listed under Keyboard shortcuts.",
   "appearance.toolbarLabels": "Show toolbar icon labels",
