@@ -42,6 +42,9 @@ afterEach(async (t) => {
   mkdirSync(SHOTS, { recursive: true });
   const name = `${t.fullName ?? t.name}`.replace(/[^\w.-]+/g, "_").slice(0, 150);
   await currentPage.screenshot({ path: join(SHOTS, `${name}.png`), timeout: 5000 }).catch(() => undefined);
+  // A diff left open by a failed test covers the graph, and every later test would fail with it.
+  const close = currentPage.getByRole("button", { name: "Close diff" });
+  if (await close.isVisible().catch(() => false)) await close.click().catch(() => undefined);
 });
 
 export function git(cwd, ...args) {

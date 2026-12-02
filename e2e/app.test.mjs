@@ -146,6 +146,8 @@ describe("Perseus", () => {
     git(repo, "add", "b.txt");
     git(repo, "commit", "-q", "-m", "Track b");
     writeFileSync(join(repo, "b.txt"), "scribbles\n");
+    // The tree was clean after the commit, so the working-tree row has to be selected again.
+    await openWorkingTree(page);
     await page.getByLabel("Discard changes to b.txt").waitFor({ timeout: 8000 });
     await page.getByLabel("Discard changes to b.txt").click({ force: true });
     await page.getByRole("dialog").getByText(/Undo \(Ctrl\+Z\) can bring this back/).waitFor();
