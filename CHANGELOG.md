@@ -2,6 +2,16 @@
 
 Commit subjects are the detailed changelog (`git log --format=%s`); this file is the summary for each release.
 
+## Unreleased
+
+**Automatic updates**
+- Perseus now updates itself: shortly after start-up and every six hours it checks GitHub Releases, and when a
+  new version is out a small notice offers *Restart to update*, which downloads, verifies the signature,
+  installs and relaunches. *Check for updates* is in the command palette and in *Settings → General → Updates*,
+  where the automatic checks can be turned off.
+- **If you have 0.1.0, install the next version by hand once** (download it from the releases page): 0.1.0 has
+  no updater. From then on, updates arrive by themselves.
+
 ## 0.1.0: first release
 
 The first public version of Perseus: a fast, free and open-source visual Git client built with Tauri and Rust.

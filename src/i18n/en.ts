@@ -1,5 +1,20 @@
 /** The source language. Every user-visible string that has been moved out of the components lives here. */
 export const en = {
+  // ---- Updates (banner, Settings → General, command palette)
+  "update.available": "Perseus {version} is available",
+  "update.restart": "Restart to update",
+  "update.later": "Later",
+  "update.installing": "Updating to Perseus {version}…",
+  "update.installFailed": "The update could not be installed: {error}",
+  "update.retry": "Try again",
+  "update.check": "Check for updates",
+  "update.upToDate": "Perseus is up to date",
+  "update.checkFailed": "Could not check for updates",
+  "update.section": "Updates",
+  "update.version": "Version {version}",
+  "update.auto": "Check for updates automatically",
+  "update.autoHint": "Shortly after start-up and every six hours, Perseus asks GitHub whether a new release is out. Updates are signed and only installed when you choose Restart to update.",
+
   // ---- Welcome screen
   "welcome.tagline": "A fast, free visual Git client. Every feature, every repository, no paywall.",
   "welcome.open": "Open repository",

@@ -32,6 +32,15 @@
     }
   },
   "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFERjdGMjZFNjEzMEJFNzMKUldSenZqQmhidkwzclE3YktKZ3N6M1BQSENpUjg4M2JRTUJGL1NDRUsvN2t1bEVqOEo0NWhSSHYK",
+      "endpoints": [
+        "https://github.com/mpoboas/perseus/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    },
     "deep-link": {
       "desktop": {
         "schemes": ["perseus-app"]
