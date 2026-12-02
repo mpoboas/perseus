@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Cloud,
   Eye,
@@ -24,10 +25,17 @@ import type { CiState, HostingInfo, Issue, PullRequest, RefInfo, StashEntry } fr
 import { relativeTime } from "./lib/format";
 import { fuzzyMatch } from "./lib/fuzzy";
 import { usePref } from "./lib/prefs";
+import { repoKey } from "./settings/keys";
 import { type RefNode, buildRefTree } from "./lib/refTree";
 import { EmptyState, IconButton, Tooltip } from "./ui";
 
 interface Props {
+  /** Path of the open repository: which sections are open is remembered per repository. */
+  repoPath: string;
+  /** Icon-rail mode: a narrow strip of section icons with their counts. */
+  rail?: boolean;
+  /** Asks the owner to switch rail mode on (collapse button) or off (rail icon or expand button). */
+  onRailChange?: (rail: boolean) => void;
   refs: RefInfo[];
   stashes: StashEntry[];
   /** Refs left out of the graph, and refs the graph is limited to. */
@@ -81,11 +89,29 @@ function Highlight({ text, positions }: { text: string; positions: number[] }) {
   return <>{parts}</>;
 }
 
-export function Sidebar({ refs, stashes, hidden, solo, hosting, pulls, issues, ci, hostingError, onPrMenu, onFork, onOpenIssue, onStashMenu, extras, busy, onJump, onCheckout, onCreateBranch, onMenu }: Props) {
+/** Sections that start open; every other one starts collapsed. */
+const OPEN_BY_DEFAULT = new Set(["local"]);
+
+export function Sidebar({ repoPath, rail = false, onRailChange, refs, stashes, hidden, solo, hosting, pulls, issues, ci, hostingError, onPrMenu, onFork, onOpenIssue, onStashMenu, extras, busy, onJump, onCheckout, onCreateBranch, onMenu }: Props) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [filter, setFilter] = useState("");
   const [collapsed, setCollapsed] = usePref<Record<string, boolean>>("sidebar.collapsed", {});
+  const [openSections, setOpenSections] = usePref<Record<string, boolean>>(repoKey(repoPath, "sidebarOpen"), {});
+  const [reveal, setReveal] = useState<string | null>(null);
+  const isOpen = (id: string) => openSections[id] ?? OPEN_BY_DEFAULT.has(id);
+  const toggleSection = (id: string) => setOpenSections((o) => ({ ...o, [id]: !(o[id] ?? OPEN_BY_DEFAULT.has(id)) }));
+  const pickFromRail = (id: string) => {
+    setOpenSections((o) => ({ ...o, [id]: true }));
+    setReveal(id);
+    onRailChange?.(false);
+  };
+  // After leaving the rail, bring the picked section into view once it is rendered.
+  useEffect(() => {
+    if (!reveal || rail) return;
+    document.getElementById(`side-sec-${reveal}`)?.scrollIntoView({ block: "start" });
+    setReveal(null);
+  }, [reveal, rail]);
 
   const submit = () => {
     const n = name.trim();
@@ -98,8 +124,47 @@ export function Sidebar({ refs, stashes, hidden, solo, hosting, pulls, issues, c
   const toggle = (id: string) => setCollapsed((c) => ({ ...c, [id]: !c[id] }));
   const filtering = filter.trim().length > 0;
 
+  const shown = refs.filter((r) => r.kind !== "tag");
+  const viewing = solo.size > 0 ? shown.filter((r) => solo.has(r.name)).length : shown.filter((r) => !hidden.has(r.name)).length;
+  const count = (kind: RefInfo["kind"]) => refs.filter((r) => r.kind === kind).length;
+  const railItems: { id: string; title: string; icon: typeof GitBranch; n: number }[] = [
+    ...SECTIONS.map((s) => ({ id: s.id, title: s.title, icon: s.icon, n: count(s.kind) })).filter((s) => s.n > 0),
+    ...(hosting
+      ? [
+          { id: "pulls", title: hosting.kind === "git_lab" ? "Merge requests" : "Pull requests", icon: GitPullRequest, n: pulls.length },
+          { id: "issues", title: "Issues", icon: CircleDot, n: issues.length },
+        ]
+      : []),
+    ...(stashes.length > 0 ? [{ id: "stashes", title: "Stashes", icon: Archive, n: stashes.length }] : []),
+  ];
+
+  if (rail) {
+    return (
+      <nav className="sidebar sidebar-rail" aria-label="References">
+        <button className="rail-collapse" aria-label="Expand the sidebar" title="Expand the sidebar" onClick={() => onRailChange?.(false)}>
+          <ChevronRight size={14} />
+        </button>
+        {railItems.map(({ id, title, icon: Icon, n }) => (
+          <button key={id} className="rail-item" aria-label={`${title}, ${n}`} title={`${title} (${n})`} onClick={() => pickFromRail(id)}>
+            <Icon size={16} />
+            <span className="rail-count">{n}</span>
+          </button>
+        ))}
+        {extras && <div className="rail-extras">{extras}</div>}
+      </nav>
+    );
+  }
+
   return (
     <nav className="sidebar" aria-label="References">
+      <div className="sidebar-viewing">
+        <span>Viewing {viewing}</span>
+        {onRailChange && (
+          <button className="rail-collapse" aria-label="Collapse the sidebar to icons" title="Collapse the sidebar to icons" onClick={() => onRailChange(true)}>
+            <ChevronLeft size={14} />
+          </button>
+        )}
+      </div>
       <div className="sidebar-tools">
         <div className="input-wrap has-icon">
           <Search size={14} />
@@ -149,10 +214,10 @@ export function Sidebar({ refs, stashes, hidden, solo, hosting, pulls, issues, c
                 .sort((a, b) => b.m.score - a.m.score)
             : [];
           if (filtering && matches.length === 0) return null;
-          const open = filtering || !collapsed[id];
+          const open = filtering || isOpen(id);
           return (
-            <section key={id} className="side-section">
-              <button className="side-head" aria-expanded={open} onClick={() => toggle(id)}>
+            <section key={id} id={`side-sec-${id}`} className="side-section">
+              <button className="side-head" aria-expanded={open} onClick={() => toggleSection(id)}>
                 {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <Icon size={14} />
                 <span>{title}</span>
@@ -193,14 +258,14 @@ export function Sidebar({ refs, stashes, hidden, solo, hosting, pulls, issues, c
         })}
         {hosting && !filtering && (
           <>
-            <section className="side-section">
-              <button className="side-head" aria-expanded={!collapsed.pulls} onClick={() => toggle("pulls")}>
-                {collapsed.pulls ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+            <section id="side-sec-pulls" className="side-section">
+              <button className="side-head" aria-expanded={isOpen("pulls")} onClick={() => toggleSection("pulls")}>
+                {isOpen("pulls") ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <GitPullRequest size={14} />
                 <span>{hosting.kind === "git_lab" ? "Merge requests" : "Pull requests"}</span>
                 <span className="side-count">{pulls.length}</span>
               </button>
-              {!collapsed.pulls && (
+              {isOpen("pulls") && (
                 <ul>
                   {hostingError && <li className="side-note">{hostingError}</li>}
                   {!hostingError && pulls.length === 0 && <li className="side-note">None open</li>}
@@ -233,14 +298,14 @@ export function Sidebar({ refs, stashes, hidden, solo, hosting, pulls, issues, c
                 </ul>
               )}
             </section>
-            <section className="side-section">
-              <button className="side-head" aria-expanded={!collapsed.issues} onClick={() => toggle("issues")}>
-                {collapsed.issues ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+            <section id="side-sec-issues" className="side-section">
+              <button className="side-head" aria-expanded={isOpen("issues")} onClick={() => toggleSection("issues")}>
+                {isOpen("issues") ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <CircleDot size={14} />
                 <span>Issues</span>
                 <span className="side-count">{issues.length}</span>
               </button>
-              {!collapsed.issues && (
+              {isOpen("issues") && (
                 <ul>
                   {issues.length === 0 && !hostingError && <li className="side-note">None open</li>}
                   {issues.map((i) => (
@@ -257,14 +322,14 @@ export function Sidebar({ refs, stashes, hidden, solo, hosting, pulls, issues, c
           </>
         )}
         {stashes.length > 0 && !filtering && (
-          <section className="side-section">
-            <button className="side-head" aria-expanded={!collapsed.stashes} onClick={() => toggle("stashes")}>
-              {collapsed.stashes ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+          <section id="side-sec-stashes" className="side-section">
+            <button className="side-head" aria-expanded={isOpen("stashes")} onClick={() => toggleSection("stashes")}>
+              {isOpen("stashes") ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               <Archive size={14} />
               <span>Stashes</span>
               <span className="side-count">{stashes.length}</span>
             </button>
-            {!collapsed.stashes && (
+            {isOpen("stashes") && (
               <ul>
                 {stashes.map((s) => (
                   <li key={s.index}>

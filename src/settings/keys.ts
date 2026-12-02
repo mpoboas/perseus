@@ -22,7 +22,7 @@ export const KEYS = {
 export const LARGE_FILE_DEFAULT = 50;
 
 /** Settings that belong to one repository, keyed by its folder. */
-export const repoKey = (path: string, name: "pushAfterCommit" | "skipHooks") => `repo.${path}.${name}`;
+export const repoKey = (path: string, name: "pushAfterCommit" | "skipHooks" | "sidebarOpen") => `repo.${path}.${name}`;
 
 /** The profile pinned to a repository (see the profile menu in the toolbar). */
 export const pinnedProfileKey = (path: string) => `repoProfile.${path}`;
