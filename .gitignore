@@ -31,3 +31,4 @@ dist-ssr
 
 # Built by scripts/prepare-helper.mjs and bundled as externalBin
 /src-tauri/binaries/
+e2e-screenshots/
