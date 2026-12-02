@@ -187,6 +187,7 @@ describe("Perseus", () => {
     assert.match(git(repo, "diff", "--cached", "--unified=0"), /CHANGED 2\n/);
     // The index now holds the whole edit for this file; the working tree is unchanged.
     assert.equal(git(repo, "diff", "--name-only").trim(), "long.txt", "the deletion of 'line 2' is still unstaged");
+    await page.getByRole("button", { name: "Close diff" }).click();
     git(repo, "add", "long.txt");
     git(repo, "commit", "-q", "-m", "Edit long.txt");
   });
@@ -462,6 +463,7 @@ describe("Perseus", () => {
 
     await page.getByRole("radio", { name: "Unified" }).click();
     await page.locator(".diff-line.add").first().waitFor();
+    await page.getByRole("button", { name: "Close diff" }).click();
     git(repo, "checkout", "--", "calc.js");
   });
 
@@ -479,6 +481,7 @@ describe("Perseus", () => {
 
     await page.getByRole("radio", { name: "Swipe" }).click();
     await page.locator(".img-swipe .img-shot.over").waitFor();
+    await page.getByRole("button", { name: "Close diff" }).click();
     git(repo, "checkout", "--", "logo.png");
   });
 

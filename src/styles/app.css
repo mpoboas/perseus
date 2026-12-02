@@ -178,6 +178,7 @@ mark {
   overflow: hidden;
 }
 .pane-center {
+  position: relative;
   flex: 1;
   min-width: 360px;
   display: flex;
@@ -193,6 +194,20 @@ mark {
   flex: none;
   min-height: 0;
   background: var(--surface-1);
+}
+.diff-area.in-place {
+  flex: 1;
+}
+/* An open diff hides the graph without unmounting it, so its scroll position and selection survive. */
+.graph-area.covered {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.diff-nav {
+  display: inline-flex;
+  gap: 2px;
 }
 .pane-right {
   display: flex;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Columns2, FileDiff, MinusCircle, PlusCircle, Rows3, Trash2, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Columns2, FileDiff, History, MinusCircle, PlusCircle, Rows3, Trash2, TriangleAlert, Users, X } from "lucide-react";
 import { ImageDiff } from "./ImageDiff";
 import { type DiffTarget, type HunkPick, type Patch, type PatchMode, fetchPatch } from "./ipc";
 import { type DiffRow, parseDiff } from "./lib/diffParse";
@@ -27,6 +27,8 @@ interface Props {
   onClose: () => void;
   /** Stage, unstage or discard hunks or lines of the working-tree diff (asks first for discard). */
   onPatch?: (path: string, mode: PatchMode, picks: HunkPick[], what: string) => void;
+  /** Opens the file's history or blame dialog. */
+  onHistory?: (path: string, view: "history" | "blame") => void;
   busy?: boolean;
 }
 
@@ -62,7 +64,7 @@ function Code({ line }: { line: Rendered | undefined }) {
   );
 }
 
-export function DiffView({ repoId, target, version, onClose, onPatch, busy }: Props) {
+export function DiffView({ repoId, target, version, onClose, onPatch, onHistory, busy }: Props) {
   const [patch, setPatch] = useState<Patch | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -280,6 +282,44 @@ export function DiffView({ repoId, target, version, onClose, onPatch, busy }: Pr
     );
   };
 
+  // Where each hunk header sits, in the lines of the layout being shown.
+  const hunkLines = useMemo(() => {
+    const out: number[] = [];
+    if (layout === "split") {
+      split.forEach((s, i) => {
+        if (s.kind === "full" && rows[s.at].kind === "hunk") out.push(i);
+      });
+    } else {
+      rows.forEach((r, i) => {
+        if (r.kind === "hunk") out.push(i);
+      });
+    }
+    return out;
+  }, [rows, split, layout]);
+  const here = Math.round(scrollTop / LINE_H);
+  const prevHunk = [...hunkLines].reverse().find((l) => l < here);
+  const nextHunk = hunkLines.find((l) => l > here);
+  const goTo = (line: number | undefined) => {
+    if (line !== undefined) box.current?.scrollTo({ top: line * LINE_H });
+  };
+  const goRef = useRef(goTo);
+  goRef.current = (line) => goTo(line);
+  const navRef = useRef({ prev: prevHunk, next: nextHunk });
+  navRef.current = { prev: prevHunk, next: nextHunk };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      const t = e.target as HTMLElement | null;
+      if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      goRef.current(e.key === "ArrowUp" ? navRef.current.prev : navRef.current.next);
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+
   const bodyReady = !error && !(loading && !patch) && !parsed?.binary && rows.length > 0;
 
   return (
@@ -303,6 +343,22 @@ export function DiffView({ repoId, target, version, onClose, onPatch, busy }: Pr
           </Badge>
         )}
         <span className="grow" />
+        {!showPicture && bodyReady && hunkLines.length > 0 && (
+          <div className="diff-nav" role="group" aria-label="Changes">
+            <IconButton icon={ChevronUp} label="Previous change" size="sm" shortcut="Alt+Up" disabled={prevHunk === undefined} onClick={() => goTo(prevHunk)} />
+            <IconButton icon={ChevronDown} label="Next change" size="sm" shortcut="Alt+Down" disabled={nextHunk === undefined} onClick={() => goTo(nextHunk)} />
+          </div>
+        )}
+        {onHistory && (
+          <>
+            <Button size="sm" variant="ghost" onClick={() => onHistory(target.path, "blame")}>
+              <Users size={13} /> Blame
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => onHistory(target.path, "history")}>
+              <History size={13} /> History
+            </Button>
+          </>
+        )}
         {stageable && picked.size > 0 && (
           <div className="pick-bar" role="group" aria-label="Selected lines">
             <span className="muted small">

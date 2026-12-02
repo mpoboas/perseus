@@ -16,6 +16,7 @@ export const KEYS = {
   diffMode: "diff.mode",
   diffHighlight: "diff.highlight",
   diffWords: "diff.words",
+  diffPlace: "diff.place",
 } as const;
 
 /** Staged files above this many megabytes trigger a warning (0 turns it off). */

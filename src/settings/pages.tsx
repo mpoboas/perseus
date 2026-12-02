@@ -234,6 +234,7 @@ export function AppearancePage({ theme, onTheme }: { theme: ThemePref; onTheme: 
   const [avatars, setAvatars] = usePref<boolean>(KEYS.graphAvatars, false);
   const [diffMode, setDiffMode] = usePref<"unified" | "split">(KEYS.diffMode, "unified");
   const [diffHighlight, setDiffHighlight] = usePref<boolean>(KEYS.diffHighlight, true);
+  const [diffPlace, setDiffPlace] = usePref<"inplace" | "below">(KEYS.diffPlace, "inplace");
   const [diffWords, setDiffWords] = usePref<boolean>(KEYS.diffWords, true);
   const [pictures, setPictures] = usePref<boolean>(AVATAR_PREF, true);
   const [gravatar, setGravatar] = usePref<boolean>(GRAVATAR_PREF, false);
@@ -322,6 +323,16 @@ export function AppearancePage({ theme, onTheme }: { theme: ThemePref; onTheme: 
           ]}
           hint="You can also switch from the diff's own header."
           onChange={setDiffMode}
+        />
+        <SelectRow
+          label="Open diffs"
+          value={diffPlace}
+          options={[
+            { value: "inplace", label: "In place of the graph" },
+            { value: "below", label: "Below the graph" },
+          ]}
+          hint="In place of the graph gives the diff the whole centre; closing it brings the graph back where it was."
+          onChange={setDiffPlace}
         />
         <CheckRow
           label="Colour code by language"

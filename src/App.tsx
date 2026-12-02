@@ -251,6 +251,7 @@ function App() {
   const linkOpened = useRef(false);
   const gotoCommitRef = useRef<(prefix: string) => void>(() => undefined);
   const [historyPath, setHistoryPath] = useState<string | null>(null);
+  const [historyView, setHistoryView] = useState<"history" | "blame">("history");
   const [searchOpen, setSearchOpen] = useState(false);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [signature, setSignature] = useState<Signature | null>(null);
@@ -310,6 +311,7 @@ function App() {
   const [sidebarRail, setSidebarRail] = usePref("sidebarRail", false);
   const [sidebarW, setSidebarW] = usePref("layout.sidebarW", 248);
   const [rightW, setRightW] = usePref("layout.rightW", 380);
+  const [diffPlace] = usePref<"inplace" | "below">(KEYS.diffPlace, "inplace");
   const [diffH, setDiffH] = usePref("layout.diffH", 320);
   const [authorW, setAuthorW] = usePref("layout.authorW", 170);
   const [dateW, setDateW] = usePref("layout.dateW", 150);
@@ -1849,6 +1851,13 @@ function App() {
 
   // ---- Keyboard ----
 
+  const diffOpen = !!diff && diffPlace === "inplace";
+  const closeDiff = () => {
+    setDiff(null);
+    // The graph was hidden, not unmounted: give it the keyboard back once it is visible again.
+    window.setTimeout(() => document.querySelector<HTMLElement>(".graph-scroller")?.focus({ preventScroll: true }), 0);
+  };
+
   const overlayOpen = paletteOpen || shortcutsOpen || settingsOpen || profilesOpen || newBranchOpen || !!confirm || !!menu;
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyHandler.current = (e) => {
@@ -1909,7 +1918,7 @@ function App() {
         setZoomPref(action === "zoomReset" ? ZOOM_DEFAULT : stepZoom(zoom, action === "zoomIn" ? 1 : -1));
         return;
     }
-    if (e.key === "Escape" && diff && !overlayOpen) setDiff(null);
+    if (e.key === "Escape" && diff && !overlayOpen && !historyPath) closeDiff();
   };
   useEffect(() => {
     const h = (e: KeyboardEvent) => keyHandler.current(e);
@@ -2143,11 +2152,21 @@ function App() {
         <div className="workspace">
           {sidebarOpen && (
             <>
-              <aside className="pane pane-side" style={{ width: sidebarRail ? 40 : sidebarW }}>
+              <aside className="pane pane-side" style={{ width: sidebarRail || diffOpen ? 40 : sidebarW }}>
                 <Sidebar
                   repoPath={repo.path}
-                  rail={sidebarRail}
-                  onRailChange={setSidebarRail}
+                  rail={sidebarRail || diffOpen}
+                  onRailChange={(r) => {
+                    if (diffOpen) {
+                      // Forced into the rail by the open diff: expanding it closes the diff.
+                      if (!r) {
+                        closeDiff();
+                        setSidebarRail(false);
+                      }
+                      return;
+                    }
+                    setSidebarRail(r);
+                  }}
                   refs={refs}
                   stashes={stashes}
                   hidden={new Set(filter.hidden)}
@@ -2165,8 +2184,11 @@ function App() {
                     <ExtrasSections
                       repoId={repo.id}
                       repoPath={repo.path}
-                      rail={sidebarRail}
-                      onLeaveRail={() => setSidebarRail(false)}
+                      rail={sidebarRail || diffOpen}
+                      onLeaveRail={() => {
+                        if (diffOpen) closeDiff();
+                        setSidebarRail(false);
+                      }}
                       version={refs}
                       busy={!!busy}
                       onOpen={(p) => void openNested(p)}
@@ -2219,7 +2241,7 @@ function App() {
                   onMenu={onRefMenu}
                 />
               </aside>
-              {!sidebarRail && <Splitter
+              {!(sidebarRail || diffOpen) && <Splitter
                 orientation="vertical"
                 label="Resize sidebar"
                 value={sidebarW}
@@ -2232,7 +2254,7 @@ function App() {
           )}
 
           <section className="pane-center">
-            <div className="graph-area">
+            <div className={diffOpen ? "graph-area covered" : "graph-area"} aria-hidden={diffOpen || undefined}>
               <GraphCanvas
                 store={store.current}
                 count={count}
@@ -2268,30 +2290,50 @@ function App() {
                 onResizeDate={setDateW}
               />
             </div>
-            {diff && (
-              <>
-                <Splitter
-                  orientation="horizontal"
-                  label="Resize diff"
-                  value={Math.min(diffH, maxDiffH)}
-                  min={120}
-                  max={maxDiffH}
-                  reset={320}
-                  invert
-                  onChange={setDiffH}
-                />
-                <div className="diff-area" style={{ height: Math.min(diffH, maxDiffH) }}>
+            {diff &&
+              (diffPlace === "inplace" ? (
+                <div className="diff-area in-place">
                   <DiffView
                     repoId={repo.id}
                     target={diff}
                     version={diffVersion}
-                    onClose={() => setDiff(null)}
+                    onClose={closeDiff}
                     onPatch={applyPatch}
+                    onHistory={(p, v) => {
+                      setHistoryView(v);
+                      setHistoryPath(p);
+                    }}
                     busy={!!busy}
                   />
                 </div>
-              </>
-            )}
+              ) : (
+                <>
+                  <Splitter
+                    orientation="horizontal"
+                    label="Resize diff"
+                    value={Math.min(diffH, maxDiffH)}
+                    min={120}
+                    max={maxDiffH}
+                    reset={320}
+                    invert
+                    onChange={setDiffH}
+                  />
+                  <div className="diff-area" style={{ height: Math.min(diffH, maxDiffH) }}>
+                    <DiffView
+                    repoId={repo.id}
+                    target={diff}
+                    version={diffVersion}
+                    onClose={closeDiff}
+                    onPatch={applyPatch}
+                    onHistory={(p, v) => {
+                      setHistoryView(v);
+                      setHistoryPath(p);
+                    }}
+                    busy={!!busy}
+                  />
+                  </div>
+                </>
+              ))}
           </section>
 
           <Splitter
@@ -2315,7 +2357,10 @@ function App() {
                   activeDiff={diff}
                   onJump={jumpTo}
                   onOpenFile={(oid, f) => setDiff({ kind: "commit", oid, path: f.path, orig: f.orig_path })}
-                  onFileHistory={setHistoryPath}
+                  onFileHistory={(p) => {
+                    setHistoryView("history");
+                    setHistoryPath(p);
+                  }}
                   signature={signature}
                   onExportPatch={(oid) => void doExportPatch({ source: "commit", oid })}
                 />
@@ -2617,6 +2662,7 @@ function App() {
         <FileHistoryDialog
           repoId={repo.id}
           path={historyPath}
+          initialView={historyView}
           onClose={() => setHistoryPath(null)}
           onJump={(oid) => {
             setHistoryPath(null);
