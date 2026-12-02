@@ -1824,6 +1824,23 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.branch, refs, count]);
 
+  // A freshly opened repository selects the working-tree row (when there are changes) or HEAD, so the
+  // right-hand panel shows something instead of "No commit selected".
+  const autoSelected = useRef<number | null>(null);
+  useEffect(() => {
+    if (!repo || autoSelected.current === repo.id || selected !== null || !status || count === 0) return;
+    if (wip) {
+      autoSelected.current = repo.id;
+      selectWip();
+    } else if (headRow !== null) {
+      autoSelected.current = repo.id;
+      select(headRow);
+    } else if (!loading) {
+      autoSelected.current = repo.id;
+      select(0);
+    }
+  }, [repo, selected, status, count, wip, headRow, loading, select, selectWip]);
+
   // ---- Keyboard ----
 
   const overlayOpen = paletteOpen || shortcutsOpen || settingsOpen || profilesOpen || newBranchOpen || !!confirm || !!menu;

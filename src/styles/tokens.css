@@ -69,8 +69,9 @@
 
   /* Graph (read by the canvas renderer) */
   --graph-hover: rgba(255, 255, 255, 0.04);
-  --graph-selected: rgba(111, 143, 255, 0.2);
-  --graph-selected-edge: #6f8fff;
+  --graph-selected: #2f5fd0;
+  --graph-selected-text: #ffffff;
+  --graph-selected-edge: #9db4ff;
   --graph-wip: #a3abbb;
   --ref-head: #4cc38a;
   --ref-branch: #6f8fff;
@@ -78,10 +79,10 @@
   --ref-tag: #e7ae45;
   --ref-text-on: #0b0e14;
 
-  --lane-0: #6f8fff;
+  --lane-0: #3fd0c8;
   --lane-1: #f0a35e;
   --lane-2: #ef6f7e;
-  --lane-3: #5cc8c2;
+  --lane-3: #6f8fff;
   --lane-4: #6fc47e;
   --lane-5: #e9cd5a;
   --lane-6: #b98bd4;
@@ -137,8 +138,9 @@
   --scrim: rgba(24, 30, 48, 0.4);
 
   --graph-hover: rgba(25, 32, 56, 0.04);
-  --graph-selected: rgba(59, 91, 219, 0.14);
-  --graph-selected-edge: #3b5bdb;
+  --graph-selected: #2a56c8;
+  --graph-selected-text: #ffffff;
+  --graph-selected-edge: #163a9c;
   --graph-wip: #676f7e;
   --ref-head: #187b4e;
   --ref-branch: #3b5bdb;
@@ -146,10 +148,10 @@
   --ref-tag: #a26900;
   --ref-text-on: #ffffff;
 
-  --lane-0: #3b5bdb;
+  --lane-0: #12968f;
   --lane-1: #e0701a;
   --lane-2: #d6334f;
-  --lane-3: #12968f;
+  --lane-3: #3b5bdb;
   --lane-4: #2f9e44;
   --lane-5: #aa8205;
   --lane-6: #8e4fb8;
@@ -187,11 +189,12 @@
   --diff-hunk-bg: rgba(143, 157, 255, 0.12);
 
   --scrim: rgba(3, 4, 16, 0.66);
-  --graph-selected: rgba(143, 157, 255, 0.22);
-  --graph-selected-edge: #8f9dff;
+  --graph-selected: #3f48c9;
+  --graph-selected-text: #ffffff;
+  --graph-selected-edge: #b4bcff;
   --graph-wip: #b4b9e6;
   --ref-branch: #8f9dff;
-  --lane-0: #8f9dff;
+  --lane-3: #8f9dff;
 }
 
 :root[data-palette="indigo"][data-theme="light"] {
@@ -217,9 +220,10 @@
   --diff-hunk-bg: rgba(67, 72, 214, 0.08);
 
   --scrim: rgba(20, 23, 58, 0.42);
-  --graph-selected: rgba(67, 72, 214, 0.14);
-  --graph-selected-edge: #4348d6;
+  --graph-selected: #3a3fc4;
+  --graph-selected-text: #ffffff;
+  --graph-selected-edge: #1f2394;
   --graph-wip: #5f669c;
   --ref-branch: #4348d6;
-  --lane-0: #4348d6;
+  --lane-3: #4348d6;
 }

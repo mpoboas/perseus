@@ -231,6 +231,7 @@ export function AppearancePage({ theme, onTheme }: { theme: ThemePref; onTheme: 
   const [date, setDate] = usePref<boolean>(KEYS.graphDate, true);
   const [ghost, setGhost] = usePref<boolean>(KEYS.graphGhost, true);
   const [bands, setBands] = usePref<boolean>(KEYS.graphBands, true);
+  const [avatars, setAvatars] = usePref<boolean>(KEYS.graphAvatars, false);
   const [diffMode, setDiffMode] = usePref<"unified" | "split">(KEYS.diffMode, "unified");
   const [diffHighlight, setDiffHighlight] = usePref<boolean>(KEYS.diffHighlight, true);
   const [diffWords, setDiffWords] = usePref<boolean>(KEYS.diffWords, true);
@@ -295,6 +296,7 @@ export function AppearancePage({ theme, onTheme }: { theme: ThemePref; onTheme: 
       <Section title="Commit graph">
         <CheckRow label="Show branches and tags" checked={refs} onChange={setRefs} />
         <CheckRow label="Show commit author" checked={author} onChange={setAuthor} />
+        <CheckRow label="Show avatars in the author column" checked={avatars} onChange={setAvatars} />
         <CheckRow label="Show commit date/time" checked={date} onChange={setDate} />
         <CheckRow
           label="Show ghost branch when hovering"

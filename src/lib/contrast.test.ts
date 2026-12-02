@@ -76,6 +76,11 @@ describe.each(Object.entries(THEMES))("contrast in %s", (_name, vars) => {
     for (let i = 0; i < 10; i++) expect(ratio(at(`--lane-${i}`), at("--surface-1")), `lane ${i}`).toBeGreaterThanOrEqual(3);
   });
 
+  it("keeps the text on a selected graph row readable", () => {
+    expect(ratio(at("--graph-selected-text"), at("--graph-selected"))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(at("--graph-selected-edge"), at("--graph-selected"))).toBeGreaterThanOrEqual(1.5);
+  });
+
   it("keeps control borders visible", () => {
     expect(ratio(at("--border-strong"), at("--surface-1"))).toBeGreaterThanOrEqual(1.5);
   });

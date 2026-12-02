@@ -12,6 +12,7 @@ export const KEYS = {
   graphDate: "graph.showDate",
   graphGhost: "graph.ghostBranch",
   graphBands: "graph.bands",
+  graphAvatars: "graph.authorAvatars",
   diffMode: "diff.mode",
   diffHighlight: "diff.highlight",
   diffWords: "diff.words",

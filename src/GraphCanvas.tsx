@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Cloud, GitCommitVertical, Laptop } from "lucide-react";
+import { Cloud, Filter, GitCommitVertical, Laptop, Settings2 } from "lucide-react";
 import type { CommitStore } from "./commitStore";
 import {
   type Badge,
@@ -15,7 +15,10 @@ import { absoluteTime, avatarColor, initials, relativeTime } from "./lib/format"
 import { describeCommit, describeWip, mirroredRows } from "./lib/graphA11y";
 import { scrollMap } from "./lib/scrollMap";
 import { avatarImage, ownerImage, subscribeAvatars } from "./lib/avatars";
-import { Avatar, EmptyState, Skeleton, Splitter } from "./ui";
+import { Avatar, EmptyState, Menu, type MenuItem, Skeleton, Splitter } from "./ui";
+import { useT } from "./i18n";
+import { usePref } from "./lib/prefs";
+import { KEYS } from "./settings/keys";
 
 const LANE_W = 22;
 const PAD = 12;
@@ -75,6 +78,8 @@ interface Palette {
   accent: string;
   hover: string;
   selected: string;
+  selectedText: string;
+  selectedEdge: string;
   wip: string;
   head: string;
   branch: string;
@@ -99,6 +104,8 @@ function readPalette(): Palette {
     accent: v("--accent"),
     hover: v("--graph-hover"),
     selected: v("--graph-selected"),
+    selectedText: v("--graph-selected-text") || "#fff",
+    selectedEdge: v("--graph-selected-edge") || v("--accent"),
     wip: v("--graph-wip"),
     head: v("--ref-head"),
     branch: v("--ref-branch"),
@@ -109,6 +116,20 @@ function readPalette(): Palette {
     del: v("--st-del"),
     font: v("--font-ui"),
   };
+}
+
+/** `text` cut to fit `maxW` pixels in the current font, ending with an ellipsis when it had to be shortened. */
+function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
+  if (maxW <= 0) return "";
+  if (ctx.measureText(text).width <= maxW) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ctx.measureText(`${text.slice(0, mid).trimEnd()}…`).width <= maxW) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo === 0 ? "…" : `${text.slice(0, lo).trimEnd()}…`;
 }
 
 function line(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
@@ -231,6 +252,17 @@ export function GraphCanvas({
   const palette = useRef<Palette | null>(null);
   const hover = useRef<number | null>(null);
 
+  const t = useT();
+  const [showAvatars] = usePref<boolean>(KEYS.graphAvatars, false);
+  const [, setShowRefsPref] = usePref<boolean>(KEYS.graphRefs, true);
+  const [, setShowAuthorPref] = usePref<boolean>(KEYS.graphAuthor, true);
+  const [, setShowDatePref] = usePref<boolean>(KEYS.graphDate, true);
+  const [colMenu, setColMenu] = useState<{ x: number; y: number } | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [authorQuery, setAuthorQuery] = useState("");
+  const authorNeedle = authorQuery.trim().toLowerCase();
+  const filterInput = useRef<HTMLInputElement>(null);
+
   const offset = wip ? 1 : 0;
   // A very long list outgrows what a browser can scroll: the scroll bar is stretched (see scrollMap),
   // so a real scroll position is `scale` list pixels each. Everything below reads it through `top`.
@@ -240,8 +272,8 @@ export function GraphCanvas({
   const refsEff = showRefs ? refsW : 0;
   const authEff = showAuthor ? authorW : 0;
   const dateEff = showDate ? dateW : 0;
-  const latest = useRef({ count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale });
-  latest.current = { count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale };
+  const latest = useRef({ authorQuery: authorNeedle, showAvatars, count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale });
+  latest.current = { authorQuery: authorNeedle, showAvatars, count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale };
 
   /** The scroll position in list pixels (a real one, times the stretch). */
   const listTop = () => (scroller.current?.scrollTop ?? 0) * latest.current.scale;
@@ -281,6 +313,7 @@ export function GraphCanvas({
     const authW = latest.current.authorW;
     const datW = latest.current.dateW;
     const base = latest.current.refsW;
+    const needle = latest.current.authorQuery;
     const absolute = latest.current.dateStyle === "absolute";
     const laneX = (ln: number) => base + PAD + ln * LANE_W + LANE_W / 2;
     const top = sc.scrollTop * latest.current.scale;
@@ -306,11 +339,12 @@ export function GraphCanvas({
 
     // Pass 1: row backgrounds (hover and selection).
     const selDisplay = sel === "wip" ? 0 : sel === null ? null : sel + off;
+    const isSel = (d: number) => d === selDisplay || (d >= off && latest.current.picked.has(d - off));
     for (let d = firstDisplay; d <= lastDisplay; d++) {
       if (d === selDisplay || (d >= off && latest.current.picked.has(d - off))) {
         ctx.fillStyle = pal.selected;
         ctx.fillRect(0, yOf(d), w, ROW_H);
-        ctx.fillStyle = pal.accent;
+        ctx.fillStyle = pal.selectedEdge;
         ctx.fillRect(0, yOf(d), 2, ROW_H);
       } else if (d === hover.current) {
         ctx.fillStyle = pal.hover;
@@ -474,12 +508,13 @@ export function GraphCanvas({
       if (d < off && wipInfo) {
         ctx.font = `600 13px ${pal.font}`;
         ctx.textAlign = "left";
-        ctx.fillStyle = pal.text;
+        const onSel = isSel(d);
+        ctx.fillStyle = onSel ? pal.selectedText : pal.text;
         const label = "Working tree";
         ctx.fillText(label, messageLeft, cy);
         let x = messageLeft + ctx.measureText(label).width + 10;
         ctx.font = `12px ${pal.font}`;
-        ctx.fillStyle = pal.dim;
+        ctx.fillStyle = onSel ? pal.selectedText : pal.dim;
         const files = `${wipInfo.files} changed file${wipInfo.files === 1 ? "" : "s"}`;
         ctx.fillText(files, x, cy);
         x += ctx.measureText(files).width + 10;
@@ -503,36 +538,39 @@ export function GraphCanvas({
       // Date
       if (datW > 0) {
         ctx.font = `12px ${pal.font}`;
-        ctx.fillStyle = pal.faint;
+        ctx.fillStyle = isSel(d) ? pal.selectedText : pal.faint;
         ctx.textAlign = "right";
         const stamp = absolute ? absoluteTime(row.time) : relativeTime(row.time, now);
         clipped(w - datW, datW, d, () => ctx.fillText(stamp, w - 12, cy));
       }
 
-      // Author: avatar + name
+      // Author: the name in muted text; the picture only when the preference asks for it.
       if (authW > 0) {
-      ctx.textAlign = "left";
-      const authorPicture = avatarImage(row.author_email, row.oid);
-      ctx.beginPath();
-      ctx.arc(authorX + 12 + AVATAR_D / 2, cy, AVATAR_D / 2, 0, Math.PI * 2);
-      ctx.fillStyle = avatarColor(row.author);
-      ctx.fill();
-      if (authorPicture) {
-        ctx.save();
-        ctx.clip();
-        ctx.drawImage(authorPicture, authorX + 12, cy - AVATAR_D / 2, AVATAR_D, AVATAR_D);
-        ctx.restore();
-      } else {
-        ctx.font = `700 9px ${pal.font}`;
-        ctx.fillStyle = "#fff";
-        ctx.textAlign = "center";
-        ctx.fillText(initials(row.author), authorX + 12 + AVATAR_D / 2, cy + 0.5);
-      }
-      ctx.textAlign = "left";
-      ctx.font = `12px ${pal.font}`;
-      ctx.fillStyle = pal.dim;
-      const nameX = authorX + 12 + AVATAR_D + 7;
-      clipped(nameX, w - datW - nameX - 6, d, () => ctx.fillText(row.author, nameX, cy));
+        ctx.textAlign = "left";
+        let nameX = authorX + 12;
+        if (latest.current.showAvatars) {
+          const authorPicture = avatarImage(row.author_email, row.oid);
+          ctx.beginPath();
+          ctx.arc(nameX + AVATAR_D / 2, cy, AVATAR_D / 2, 0, Math.PI * 2);
+          ctx.fillStyle = avatarColor(row.author);
+          ctx.fill();
+          if (authorPicture) {
+            ctx.save();
+            ctx.clip();
+            ctx.drawImage(authorPicture, nameX, cy - AVATAR_D / 2, AVATAR_D, AVATAR_D);
+            ctx.restore();
+          } else {
+            ctx.font = `700 9px ${pal.font}`;
+            ctx.fillStyle = "#fff";
+            ctx.textAlign = "center";
+            ctx.fillText(initials(row.author), nameX + AVATAR_D / 2, cy + 0.5);
+          }
+          ctx.textAlign = "left";
+          nameX += AVATAR_D + 7;
+        }
+        ctx.font = `12px ${pal.font}`;
+        ctx.fillStyle = isSel(d) ? pal.selectedText : pal.faint;
+        ctx.fillText(fit(ctx, row.author, w - datW - nameX - 8), nameX, cy);
       }
 
       // Ref chips live in their own column on the left.
@@ -560,7 +598,7 @@ export function GraphCanvas({
             ctx.strokeStyle = rgba(accent, 0.7);
             ctx.lineWidth = 1;
             ctx.stroke();
-            ink = pal.text;
+            ink = isSel(d) ? pal.selectedText : pal.text;
           }
           let tx = x + 6;
           if (head) {
@@ -601,9 +639,15 @@ export function GraphCanvas({
       if (rowBadges.length) badges.current.set(r, rowBadges);
 
       ctx.font = `${d === selDisplay ? "700 " : ""}13px ${pal.font}`;
-      ctx.fillStyle = d === selDisplay || row.parents.length <= 1 ? pal.text : pal.dim;
+      ctx.fillStyle = isSel(d) ? pal.selectedText : row.parents.length <= 1 ? pal.text : pal.dim;
       ctx.textAlign = "left";
-      clipped(messageLeft, messageRight - messageLeft, d, () => ctx.fillText(row.summary, messageLeft, cy));
+      ctx.fillText(fit(ctx, row.summary, messageRight - messageLeft), messageLeft, cy);
+
+      // An author filter dims every commit by somebody else.
+      if (needle && !isSel(d) && !row.author.toLowerCase().includes(needle) && !row.author_email.toLowerCase().includes(needle)) {
+        ctx.fillStyle = rgba(pal.bg, 0.62);
+        ctx.fillRect(0, yOf(d), w, ROW_H);
+      }
     }
   }, [store]);
 
@@ -648,7 +692,7 @@ export function GraphCanvas({
     setGraphW(PAD * 2 + Math.min(store.maxLanes, MAX_GRAPH_LANES) * LANE_W);
   }, [count, store]);
 
-  useEffect(schedule, [count, selected, picked, wip, headRow, headBranch, refKinds, refsEff, authEff, dateEff, dateStyle, showGhost, showBands, schedule]);
+  useEffect(schedule, [count, selected, picked, wip, headRow, headBranch, refKinds, refsEff, authEff, dateEff, dateStyle, showGhost, showBands, showAvatars, authorNeedle, schedule]);
 
   // Keep the selected row visible (keyboard navigation).
   useEffect(() => {
@@ -860,7 +904,7 @@ export function GraphCanvas({
       <div className="graph-header" style={{ paddingRight: scrollbarW }}>
         {showRefs && (
           <div className="gh-cell gh-refs" style={{ width: refsW }}>
-            Branch / tag
+            {t("graph.colRefs")}
             <Splitter
               orientation="vertical"
               label="Resize branch and tag column"
@@ -873,9 +917,9 @@ export function GraphCanvas({
           </div>
         )}
         <div className="gh-cell" style={{ width: graphW }}>
-          Graph
+          {t("graph.colGraph")}
         </div>
-        <div className="gh-cell gh-grow">Message</div>
+        <div className="gh-cell gh-grow">{t("graph.colMessage")}</div>
         {showAuthor && (
           <div className="gh-cell gh-resizable" style={{ width: authorW }}>
             <Splitter
@@ -888,11 +932,24 @@ export function GraphCanvas({
               invert
               onChange={onResizeAuthor}
             />
-            Author
+            <span className="gh-label">{t("graph.colAuthor")}</span>
+            <button
+              type="button"
+              className={authorNeedle ? "gh-btn active" : "gh-btn"}
+              aria-label={t("graph.filterAuthor")}
+              aria-expanded={filterOpen}
+              title={t("graph.filterAuthor")}
+              onClick={() => {
+                setFilterOpen((o) => !o);
+                window.setTimeout(() => filterInput.current?.focus(), 0);
+              }}
+            >
+              <Filter size={11} strokeWidth={2.2} />
+            </button>
           </div>
         )}
         {showDate && (
-          <div className="gh-cell gh-resizable" style={{ width: dateW }}>
+          <div className="gh-cell gh-resizable" style={{ width: dateW, paddingRight: 30 }}>
             <Splitter
               orientation="vertical"
               label="Resize date column"
@@ -903,10 +960,67 @@ export function GraphCanvas({
               invert
               onChange={onResizeDate}
             />
-            Date / time
+            <span className="gh-label">{t("graph.colDate")}</span>
           </div>
         )}
+        <button
+          type="button"
+          className="gh-btn gh-gear"
+          style={{ right: scrollbarW + 4 }}
+          aria-label={t("graph.columns")}
+          aria-haspopup="menu"
+          title={t("graph.columns")}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setColMenu({ x: r.right, y: r.bottom + 4 });
+          }}
+        >
+          <Settings2 size={13} strokeWidth={2} />
+        </button>
       </div>
+      {colMenu && (
+        <Menu
+          x={colMenu.x}
+          y={colMenu.y}
+          alignRight
+          items={
+            [
+              { id: "refs", label: t("graph.colRefsOption"), checked: showRefs },
+              { id: "author", label: t("graph.colAuthorOption"), checked: showAuthor },
+              { id: "date", label: t("graph.colDateOption"), checked: showDate },
+            ] satisfies MenuItem[]
+          }
+          onPick={(id) => {
+            if (id === "refs") setShowRefsPref(!showRefs);
+            else if (id === "author") setShowAuthorPref(!showAuthor);
+            else if (id === "date") setShowDatePref(!showDate);
+          }}
+          onClose={() => setColMenu(null)}
+        />
+      )}
+      {filterOpen && showAuthor && (
+        <div className="gh-filter" style={{ right: scrollbarW + dateEff + 6 }}>
+          <input
+            ref={filterInput}
+            type="text"
+            value={authorQuery}
+            placeholder={t("graph.filterPlaceholder")}
+            aria-label={t("graph.filterAuthor")}
+            onChange={(e) => setAuthorQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setFilterOpen(false);
+              }
+            }}
+          />
+          {authorQuery && (
+            <button type="button" className="gh-btn" aria-label={t("graph.filterClear")} onClick={() => setAuthorQuery("")}>
+              ×
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="graph-body">
         <div
