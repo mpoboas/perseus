@@ -531,8 +531,30 @@ fn kill_tree(pid: u32, child: &Mutex<Child>) {
     }
     #[cfg(not(windows))]
     {
-        let _ = Command::new("pkill")
-            .args(["-KILL", "-P", &pid.to_string()])
+        // `pkill -P` reaches only direct children; a shell between git and the real work
+        // (aliases, hooks, ssh wrappers) would leave a grandchild holding the pipes. Walk the
+        // whole tree, stopping each process before listing its children so none can fork
+        // behind us, then kill everything found.
+        let mut tree = vec![pid.to_string()];
+        let mut i = 0;
+        while i < tree.len() {
+            let _ = Command::new("kill")
+                .args(["-STOP", &tree[i]])
+                .stderr(Stdio::null())
+                .status();
+            if let Ok(out) = Command::new("pgrep").args(["-P", &tree[i]]).output() {
+                tree.extend(
+                    String::from_utf8_lossy(&out.stdout)
+                        .split_whitespace()
+                        .map(str::to_owned),
+                );
+            }
+            i += 1;
+        }
+        let _ = Command::new("kill")
+            .arg("-KILL")
+            .args(&tree)
+            .stderr(Stdio::null())
             .status();
     }
     if let Ok(mut c) = child.lock() {
@@ -785,8 +807,14 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(400));
                 cancel.store(true, Ordering::Relaxed);
             });
-            // A shell alias that would sleep for a minute if left alone.
-            git.stream_cancellable(["-c", "alias.slow=!sleep 60", "slow"], |_| {}, &cancel)
+            // A shell alias that would sleep for a minute if left alone. The `; true` keeps the
+            // shell from exec'ing sleep, so sleep is a grandchild of git, as it is on Linux
+            // with git 2.56: killing only git's direct children would leave it holding the pipes.
+            git.stream_cancellable(
+                ["-c", "alias.slow=!sleep 60; true", "slow"],
+                |_| {},
+                &cancel,
+            )
         });
         let err = result.unwrap_err();
         assert!(err.to_string().contains("cancelled"), "{err}");
