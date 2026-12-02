@@ -86,12 +86,31 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
     }
   }
   if (!browser) {
+    // Before the kill: whether WebView2 started at all, and with which arguments.
+    let processes = "";
+    if (process.platform === "win32") {
+      try {
+        processes = execFileSync(
+          "powershell",
+          [
+            "-NoProfile",
+            "-Command",
+            "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'perseus|msedgewebview2' } | " +
+              "Format-List ProcessId,ParentProcessId,Name,CommandLine | Out-String -Width 4000",
+          ],
+          { encoding: "utf8" },
+        ).slice(0, 6000);
+      } catch (e) {
+        processes = `(could not list: ${e.message})`;
+      }
+    }
     child.kill();
     const crashLog = join(appdata, "dev.perseus.app", "perseus.log");
     const details = [
       `exe: ${EXE}`,
       `exit: ${exit ?? "still running"}`,
       stderr && `stderr:\n${stderr}`,
+      processes && `processes:\n${processes}`,
       existsSync(crashLog) && `crash log:\n${readFileSync(crashLog, "utf8").slice(-4000)}`,
     ].filter(Boolean);
     throw new Error(`could not attach to the app's WebView2\n${details.join("\n")}`);
