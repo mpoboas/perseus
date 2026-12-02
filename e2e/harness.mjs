@@ -2,7 +2,7 @@
 // executable with an isolated app-data directory, and attach Playwright to its WebView2 over
 // the DevTools protocol. Nothing here touches the user's real profiles or recents.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -66,8 +66,16 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
       ...extraEnv,
     },
-    stdio: "ignore",
+    // stderr is kept so a launch that fails can say why.
+    stdio: ["ignore", "ignore", "pipe"],
   });
+  let stderr = "";
+  child.stderr.on("data", (d) => {
+    if (stderr.length < 8000) stderr += d;
+  });
+  let exit = null;
+  child.on("exit", (code, signal) => (exit = signal ?? code));
+  child.on("error", (e) => (exit = e.message));
 
   let browser;
   for (let i = 0; i < 100 && !browser; i++) {
@@ -79,7 +87,14 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
   }
   if (!browser) {
     child.kill();
-    throw new Error("could not attach to the app's WebView2");
+    const crashLog = join(appdata, "dev.perseus.app", "perseus.log");
+    const details = [
+      `exe: ${EXE}`,
+      `exit: ${exit ?? "still running"}`,
+      stderr && `stderr:\n${stderr}`,
+      existsSync(crashLog) && `crash log:\n${readFileSync(crashLog, "utf8").slice(-4000)}`,
+    ].filter(Boolean);
+    throw new Error(`could not attach to the app's WebView2\n${details.join("\n")}`);
   }
   let page;
   for (let i = 0; i < 100 && !page; i++) {
