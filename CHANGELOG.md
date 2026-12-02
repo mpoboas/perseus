@@ -2,7 +2,7 @@
 
 Commit subjects are the detailed changelog (`git log --format=%s`); this file is the summary for each release.
 
-## Unreleased
+## 0.2.0: automatic updates
 
 **Automatic updates**
 - Perseus now updates itself: shortly after start-up and every six hours it checks GitHub Releases, and when a

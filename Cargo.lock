@@ -4402,7 +4402,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "perseus"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "gix",
@@ -4429,7 +4429,7 @@ dependencies = [
 
 [[package]]
 name = "perseus-askpass"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4438,14 +4438,14 @@ dependencies = [
 
 [[package]]
 name = "perseus-credential-helper"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "perseus-credentials",
 ]
 
 [[package]]
 name = "perseus-credentials"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "keyring",
  "serde",

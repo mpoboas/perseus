@@ -1,6 +1,6 @@
 [package]
 name = "perseus-credentials"
-version = "0.1.0"
+version = "0.2.0"
 description = "Credential storage and the git credential-helper protocol for Perseus"
 edition = "2024"
 publish = false

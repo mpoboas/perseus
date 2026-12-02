@@ -1,6 +1,6 @@
 [package]
 name = "perseus"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open-source visual Git client"
 authors = ["Miguel Póvoas"]
 edition = "2024"
