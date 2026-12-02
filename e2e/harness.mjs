@@ -197,6 +197,19 @@ function killTree(child) {
   child.kill();
 }
 
+/** Waits until the graph reports uncommitted changes (the working-tree row's accessible name says how many files). */
+export async function waitForChanges(page, timeout = 8000) {
+  await page.locator('[aria-label^="Uncommitted changes:"]').waitFor({ state: "attached", timeout });
+}
+
+/** Selects the working-tree row at the top of the graph, which shows the staging view. */
+export async function openWorkingTree(page) {
+  await waitForChanges(page);
+  const { x, y } = await rowPoint(page, 0);
+  await page.mouse.click(x, y);
+  await page.locator(".changes").waitFor();
+}
+
 /** Center of display row `i` of the graph (row 0 is the working-tree row when `wip` is set). */
 export async function rowPoint(page, i) {
   const box = await page.locator(".graph-scroller").boundingBox();
