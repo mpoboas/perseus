@@ -82,6 +82,7 @@ interface Palette {
   tag: string;
   onChip: string;
   add: string;
+  mod: string;
   del: string;
   font: string;
 }
@@ -106,6 +107,7 @@ function readPalette(): Palette {
     tag: v("--ref-tag"),
     onChip: v("--ref-text-on"),
     add: v("--st-add"),
+    mod: v("--st-mod"),
     del: v("--st-del"),
     font: v("--font-ui"),
   };
@@ -127,7 +129,17 @@ export interface WipSummary {
   files: number;
   additions: number;
   deletions: number;
+  /** Changed files by kind, for the counters on the working-tree row. */
+  added: number;
+  modified: number;
+  deleted: number;
 }
+
+/** Lucide's pencil, drawn by hand because the canvas cannot host an SVG component. */
+const PENCIL = [
+  new Path2D("M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"),
+  new Path2D("m15 5 4 4"),
+];
 
 interface Props {
   store: CommitStore;
@@ -472,26 +484,33 @@ export function GraphCanvas({
       const cy = yOf(d) + ROW_H / 2;
 
       if (d < off && wipInfo) {
+        ctx.save();
+        ctx.translate(messageLeft, cy - 7);
+        ctx.scale(14 / 24, 14 / 24);
+        ctx.strokeStyle = pal.wip;
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        for (const path of PENCIL) ctx.stroke(path);
+        ctx.restore();
         ctx.font = `600 13px ${pal.font}`;
         ctx.textAlign = "left";
         ctx.fillStyle = pal.text;
-        const label = "Working tree";
-        ctx.fillText(label, messageLeft, cy);
-        let x = messageLeft + ctx.measureText(label).width + 10;
-        ctx.font = `12px ${pal.font}`;
-        ctx.fillStyle = pal.dim;
-        const files = `${wipInfo.files} changed file${wipInfo.files === 1 ? "" : "s"}`;
-        ctx.fillText(files, x, cy);
-        x += ctx.measureText(files).width + 10;
-        if (wipInfo.additions > 0) {
-          const t = `+${wipInfo.additions}`;
-          ctx.fillStyle = pal.add;
+        const label = "// WIP";
+        const labelX = messageLeft + 22;
+        ctx.fillText(label, labelX, cy);
+        let x = labelX + ctx.measureText(label).width + 12;
+        ctx.font = `600 12px ${pal.font}`;
+        for (const [n, sign, color] of [
+          [wipInfo.added, "+", pal.add],
+          [wipInfo.modified, "~", pal.mod],
+          [wipInfo.deleted, "−", pal.del],
+        ] as const) {
+          if (n <= 0) continue;
+          const t = `${sign}${n}`;
+          ctx.fillStyle = color;
           ctx.fillText(t, x, cy);
-          x += ctx.measureText(t).width + 6;
-        }
-        if (wipInfo.deletions > 0) {
-          ctx.fillStyle = pal.del;
-          ctx.fillText(`−${wipInfo.deletions}`, x, cy);
+          x += ctx.measureText(t).width + 9;
         }
         continue;
       }
@@ -938,7 +957,7 @@ export function GraphCanvas({
           {mirroredRows(win.first, win.last, selected === "wip" ? 0 : selected === null ? null : selected + offset, count + offset).map((d) => {
             if (d < offset) {
               return (
-                <div key="wip" id="gc-wip" role="option" aria-selected={selected === "wip"} aria-posinset={1} aria-setsize={count + offset} className="sr-only">
+                <div key="wip" id="gc-wip" role="option" aria-selected={selected === "wip"} aria-posinset={1} aria-setsize={count + offset} aria-label={describeWip(wip?.files ?? 0)} className="sr-only">
                   {describeWip(wip?.files ?? 0)}
                 </div>
               );
@@ -974,7 +993,7 @@ export function GraphCanvas({
           </div>
         )}
         {!loading && count === 0 && (
-          <EmptyState icon={GitCommitVertical} title="No commits yet" hint="Make your first commit from the Changes tab." />
+          <EmptyState icon={GitCommitVertical} title="No commits yet" hint="Make your first commit from the working-tree row." />
         )}
 
         {/* Interactive feedback lives in the DOM, above the canvas, and never takes pointer events. */}

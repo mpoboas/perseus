@@ -232,41 +232,6 @@ mark {
   flex-direction: column;
 }
 
-.tabs {
-  flex: none;
-  display: flex;
-  gap: 2px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--border);
-}
-.tabs button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 38px;
-  padding: 0 12px;
-  border: 0;
-  background: transparent;
-  color: var(--text-dim);
-  font-weight: 600;
-}
-.tabs button:hover {
-  color: var(--text);
-}
-.tabs button[aria-selected="true"] {
-  color: var(--text);
-}
-.tabs button[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
-}
 .tab-panel {
   flex: 1;
   min-height: 0;
@@ -785,10 +750,48 @@ mark {
   flex-direction: column;
   gap: 10px;
 }
+.person-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
 .person {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
+}
+.commit-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+}
+.commit-line code {
+  color: var(--text);
+  font-size: 13px;
+}
+.commit-line-label {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.commit-line-end {
+  margin-left: auto;
+}
+.parents {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 2px;
+}
+.signature-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .person-text {
   display: flex;
@@ -810,29 +813,6 @@ mark {
 }
 .person-secondary {
   padding-left: 4px;
-}
-.detail-facts {
-  display: grid;
-  grid-template-columns: 74px minmax(0, 1fr);
-  margin: 0;
-  border-top: 1px solid var(--border);
-}
-.detail-facts dt,
-.detail-facts dd {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-.detail-facts dt {
-  color: var(--text-faint);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .chips-row {
   display: flex;
@@ -869,16 +849,45 @@ mark {
 .sha-chip.link code {
   color: var(--accent);
 }
+.files-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--border);
+}
 .files-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 4px 16px;
+}
+.files-toolbar {
   position: sticky;
   top: 0;
   z-index: 2;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px 8px 16px;
+  gap: 8px;
+  padding: 6px 10px;
   background: var(--surface-1);
-  border-bottom: 1px solid var(--border);
+}
+.files-toolbar-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+}
+.group-empty {
+  margin: 2px 0 8px 28px;
+}
+.commit-blocker {
+  margin: -2px 0 0;
+  text-align: center;
 }
 .files-head h3 {
   display: flex;
@@ -1067,10 +1076,8 @@ mark {
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-dim);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 650;
 }
 .group-toggle:hover {
   color: var(--text);
@@ -1141,7 +1148,8 @@ mark {
 }
 .commit-btn {
   width: 100%;
-  height: 34px;
+  height: 40px;
+  font-size: 13.5px;
   font-weight: 650;
 }
 .commit-btn .shortcut {

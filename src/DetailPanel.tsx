@@ -1,11 +1,10 @@
-import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Copy, Download, FileText, Folder, GitCommitVertical, History, List, ListTree } from "lucide-react";
+import { useState } from "react";
+import { Copy, Download, FilePen, GitCommitVertical, History } from "lucide-react";
 import { FileRow } from "./FileRow";
 import type { CommitDetail, DiffTarget, FileChange, Person, Signature } from "./ipc";
 import { absoluteTime, relativeTime, shortSha } from "./lib/format";
-import { type FileNode, buildFileTree } from "./lib/fileTree";
-import { usePref } from "./lib/prefs";
-import { Avatar, Badge, EmptyState, IconButton, Segmented, Skeleton, useToast } from "./ui";
+import { FileListItems, FileViewToolbar, type TreeCommand, statusSummary, useFileView } from "./FileList";
+import { Avatar, Badge, EmptyState, IconButton, Skeleton, useToast } from "./ui";
 
 interface Props {
   detail: CommitDetail | null;
@@ -22,11 +21,21 @@ interface Props {
 
 const when = (p: Person) => new Date(p.time * 1000).toLocaleString();
 
-export function DetailPanel({ detail, files, loading, error, activeDiff, onJump, onOpenFile, onFileHistory, onExportPatch, signature }: Props) {
+export function DetailPanel({
+  detail,
+  files,
+  loading,
+  error,
+  activeDiff,
+  onJump,
+  onOpenFile,
+  onFileHistory,
+  onExportPatch,
+  signature,
+}: Props) {
   const toast = useToast();
-  const [view, setView] = usePref<"tree" | "flat">("files.view", "tree");
-  const [closed, setClosed] = useState<Set<string>>(new Set());
-  const tree = useMemo(() => buildFileTree(files), [files]);
+  const { view, setView, sort, setSort } = useFileView();
+  const [command, setCommand] = useState<TreeCommand | null>(null);
 
   if (error) return <EmptyState title="Could not load this commit" hint={error} />;
   if (!detail) {
@@ -49,7 +58,10 @@ export function DetailPanel({ detail, files, loading, error, activeDiff, onJump,
     detail.committer.time === detail.author.time;
 
   const totals = files.reduce(
-    (t, f) => ({ add: t.add + (f.stats?.additions ?? 0), del: t.del + (f.stats?.deletions ?? 0) }),
+    (t, f) => ({
+      add: t.add + (f.stats?.additions ?? 0),
+      del: t.del + (f.stats?.deletions ?? 0),
+    }),
     { add: 0, del: 0 },
   );
 
@@ -59,177 +71,106 @@ export function DetailPanel({ detail, files, loading, error, activeDiff, onJump,
       () => toast.error("Could not access the clipboard"),
     );
 
-  const isActive = (f: FileChange) =>
-    activeDiff?.kind === "commit" && activeDiff.oid === detail.oid && activeDiff.path === f.path;
+  const isActive = (f: FileChange) => activeDiff?.kind === "commit" && activeDiff.oid === detail.oid && activeDiff.path === f.path;
 
-  const renderNodes = (nodes: FileNode<FileChange>[], depth: number): React.ReactNode =>
-    nodes.map((n) => {
-      if (n.type === "file") {
-        return (
-          <FileRow
-            key={n.item.path}
-            path={n.item.path}
-            origPath={n.item.orig_path}
-            code={n.item.status}
-            stats={n.item.stats}
-            active={isActive(n.item)}
-            nameOnly
-            depth={depth}
-            onOpen={() => onOpenFile(detail.oid, n.item)}
-            trailing={
-              <IconButton
-                icon={History}
-                label={`History of ${n.item.path}`}
-                size="sm"
-                className="row-action"
-                onClick={() => onFileHistory(n.item.path)}
-              />
-            }
-          />
-        );
+  const summaryText = statusSummary(files.map((f) => f.status));
+
+  const fileRow = (f: FileChange, o: { depth: number; nameOnly: boolean }) => (
+    <FileRow
+      key={f.path}
+      path={f.path}
+      origPath={f.orig_path}
+      code={f.status}
+      stats={f.stats}
+      active={isActive(f)}
+      nameOnly={o.nameOnly}
+      depth={o.depth}
+      onOpen={() => onOpenFile(detail.oid, f)}
+      trailing={
+        <IconButton icon={History} label={`History of ${f.path}`} size="sm" className="row-action" onClick={() => onFileHistory(f.path)} />
       }
-      const open = !closed.has(n.path);
-      return (
-        <li key={n.path} className="tree-dir">
-          <button
-            className="dir-row"
-            style={{ paddingLeft: 8 + depth * 14 }}
-            aria-expanded={open}
-            onClick={() =>
-              setClosed((c) => {
-                const next = new Set(c);
-                if (!next.delete(n.path)) next.add(n.path);
-                return next;
-              })
-            }
-          >
-            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            <Folder size={13} />
-            <span>{n.name}</span>
-            <span className="side-count">{n.count}</span>
-          </button>
-          {open && <ul>{renderNodes(n.children, depth + 1)}</ul>}
-        </li>
-      );
-    });
+    />
+  );
 
   return (
     <div className="detail">
       <div className="detail-head">
+        <div className="commit-line">
+          <span className="commit-line-label">commit:</span>
+          <code className="selectable">{shortSha(detail.oid)}</code>
+          <IconButton icon={Copy} label="Copy commit id" size="sm" onClick={() => void copy(detail.oid, "commit id")} />
+          <button className="sha-chip commit-line-end" onClick={() => onExportPatch(detail.oid)} title="Save this commit as a patch file">
+            <Download size={11} /> Patch
+          </button>
+        </div>
+
         <section className="detail-message" aria-label="Commit message">
           <h2 className="detail-title selectable">{title}</h2>
           {body && <pre className="detail-body selectable">{body}</pre>}
         </section>
 
         <section className="detail-people" aria-label="People">
-          <div className="person">
-            <Avatar name={detail.author.name} email={detail.author.email} sha={detail.oid} size={34} />
-            <div className="person-text">
-              <strong>{detail.author.name}</strong>
-              <span className="muted" title={detail.author.email}>
-                {detail.author.email}
-              </span>
-              <span className="person-when" title={when(detail.author)}>
-                authored {absoluteTime(detail.author.time)} · {relativeTime(detail.author.time)}
-              </span>
-            </div>
-          </div>
-          {!sameAsAuthor && (
-            <div className="person person-secondary">
-              <Avatar name={detail.committer.name} email={detail.committer.email} sha={detail.oid} size={26} />
+          <div className="person-row">
+            <div className="person">
+              <Avatar name={detail.author.name} email={detail.author.email} sha={detail.oid} size={44} />
               <div className="person-text">
-                <strong>{detail.committer.name}</strong>
-                <span className="person-when" title={when(detail.committer)}>
-                  committed {absoluteTime(detail.committer.time)} · {relativeTime(detail.committer.time)}
+                <strong title={detail.author.email}>{detail.author.name}</strong>
+                <span className="person-when" title={when(detail.author)}>
+                  authored {absoluteTime(detail.author.time)} · {relativeTime(detail.author.time)}
                 </span>
+                {!sameAsAuthor && (
+                  <span className="person-when" title={when(detail.committer)}>
+                    committed by {detail.committer.name} · {absoluteTime(detail.committer.time)}
+                  </span>
+                )}
               </div>
             </div>
-          )}
-        </section>
-
-        <dl className="detail-facts">
-          <dt>Commit</dt>
-          <dd>
-            <button className="sha-chip" onClick={() => void copy(detail.oid, "commit id")} title="Copy full commit id">
-              <code>{shortSha(detail.oid)}</code>
-              <Copy size={11} />
-            </button>
-            <button className="sha-chip" onClick={() => onExportPatch(detail.oid)} title="Save this commit as a patch file">
-              <Download size={11} /> Patch
-            </button>
-          </dd>
-          {detail.parents.length > 0 && (
-            <>
-              <dt>{detail.parents.length > 1 ? "Parents" : "Parent"}</dt>
-              <dd>
+            {detail.parents.length > 0 && (
+              <div className="parents" aria-label={detail.parents.length > 1 ? "Parents" : "Parent"}>
+                <span className="commit-line-label">{detail.parents.length > 1 ? "parents:" : "parent:"}</span>
                 {detail.parents.map((p) => (
-                  <button key={p} className="sha-chip link" onClick={() => onJump(p)} title="Jump to parent">
+                  <button key={p} className="sha-chip link" onClick={() => onJump(p)} title="Select the parent commit">
                     <code>{shortSha(p)}</code>
                   </button>
                 ))}
-              </dd>
-            </>
-          )}
+              </div>
+            )}
+          </div>
           {signature && signature.status !== "none" && (
-            <>
-              <dt>Signature</dt>
-              <dd>
-                {signature.status === "good" && <Badge tone="success">Verified{signature.signer ? ` · ${signature.signer}` : ""}</Badge>}
-                {signature.status === "unknown" && <Badge tone="warn">Signed by a key you have not trusted</Badge>}
-                {signature.status === "expired" && <Badge tone="warn">Signature expired</Badge>}
-                {signature.status === "bad" && <Badge tone="danger">Bad signature</Badge>}
-                {signature.status === "error" && <Badge tone="warn">Signed — could not be checked</Badge>}
-              </dd>
-            </>
+            <div className="signature-line">
+              {signature.status === "good" && <Badge tone="success">Verified{signature.signer ? ` · ${signature.signer}` : ""}</Badge>}
+              {signature.status === "unknown" && <Badge tone="warn">Signed by a key you have not trusted</Badge>}
+              {signature.status === "expired" && <Badge tone="warn">Signature expired</Badge>}
+              {signature.status === "bad" && <Badge tone="danger">Bad signature</Badge>}
+              {signature.status === "error" && <Badge tone="warn">Signed — could not be checked</Badge>}
+            </div>
           )}
-        </dl>
+        </section>
       </div>
 
-      <div className="files-head">
-        <h3>
-          <FileText size={14} /> {files.length} file{files.length === 1 ? "" : "s"}
-          {(totals.add > 0 || totals.del > 0) && (
-            <span className="stats">
-              <span className="plus">+{totals.add}</span>
-              <span className="minus">−{totals.del}</span>
-            </span>
-          )}
-        </h3>
-        <Segmented
-          label="File view"
-          iconOnly
-          value={view}
-          onChange={setView}
-          options={[
-            { value: "tree", label: "Tree view", icon: ListTree },
-            { value: "flat", label: "List view", icon: List },
-          ]}
+      <div className="files-sticky">
+        <div className="files-head">
+          <h3>
+            <FilePen size={14} /> {summaryText || "No file changes"}
+            {(totals.add > 0 || totals.del > 0) && (
+              <span className="stats">
+                <span className="plus">+{totals.add}</span>
+                <span className="minus">−{totals.del}</span>
+              </span>
+            )}
+          </h3>
+        </div>
+        <FileViewToolbar
+          view={view}
+          setView={setView}
+          sort={sort}
+          setSort={setSort}
+          onCommand={(type) => setCommand((c) => ({ type, n: (c?.n ?? 0) + 1 }))}
         />
       </div>
 
       <ul className="file-list">
-        {view === "tree"
-          ? renderNodes(tree, 0)
-          : files.map((f) => (
-              <FileRow
-                key={f.path}
-                path={f.path}
-                origPath={f.orig_path}
-                code={f.status}
-                stats={f.stats}
-                active={isActive(f)}
-                onOpen={() => onOpenFile(detail.oid, f)}
-                trailing={
-                  <IconButton
-                    icon={History}
-                    label={`History of ${f.path}`}
-                    size="sm"
-                    className="row-action"
-                    onClick={() => onFileHistory(f.path)}
-                  />
-                }
-              />
-            ))}
+        <FileListItems items={files} view={view} sort={sort} statusOf={(f) => f.status} command={command} renderFile={fileRow} />
         {files.length === 0 && <li className="muted pad">No file changes (an empty commit).</li>}
       </ul>
     </div>

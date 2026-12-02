@@ -409,7 +409,7 @@ export function CommitPage({ repo }: { repo: RepoInfo }) {
         <CheckRow
           label="Skip git hooks by default"
           checked={skip}
-          hint="Starts the “Skip commit hooks” box in the Changes tab ticked. Hooks are the scripts in the repository's hooks folder; you can still change it for a single commit."
+          hint="Starts the “Skip commit hooks” box in the working-tree view ticked. Hooks are the scripts in the repository's hooks folder; you can still change it for a single commit."
           onChange={setSkip}
         />
       </Section>
