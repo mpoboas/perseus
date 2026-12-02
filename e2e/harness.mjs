@@ -156,6 +156,9 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
   }
   if (!page) throw new Error("the app window did not appear");
 
+  // The window's configured size, whatever the screen: CI's is 1024×768, which squeezes the
+  // layout (controls the tests use end up clipped) in a way no one sees on a real machine.
+  await page.setViewportSize({ width: 1280, height: 800 });
   currentPage = page;
   const consoleErrors = [];
   page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
@@ -198,5 +201,7 @@ function killTree(child) {
 export async function rowPoint(page, i) {
   const box = await page.locator(".graph-scroller").boundingBox();
   const ROW_H = 28;
-  return { x: box.x + 400, y: box.y + i * ROW_H + ROW_H / 2 };
+  // Inside the graph whatever its width: CI's screen is 1024×768, where the graph is only about
+  // 400 px wide and a fixed `+ 400` landed on the splitter beside it.
+  return { x: box.x + Math.min(400, box.width * 0.7), y: box.y + i * ROW_H + ROW_H / 2 };
 }
