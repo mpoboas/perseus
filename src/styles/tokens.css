@@ -17,7 +17,7 @@
   --radius-pill: 999px;
 
   --toolbar-h: 48px;
-  --statusbar-h: 26px;
+  --statusbar-h: 24px;
 
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur-fast: 90ms;
@@ -226,4 +226,59 @@
   --graph-wip: #5f669c;
   --ref-branch: #4348d6;
   --lane-3: #4348d6;
+}
+
+/*
+ * Third palette: Midnight, a blue-grey that leans dark. Like Indigo it only restates what differs.
+ * The accent is a touch lighter than a pure #4c8dff so it stays readable on the raised surfaces.
+ */
+:root[data-palette="midnight"][data-theme="dark"] {
+  --bg: #1e2128;
+  --surface-1: #252a33;
+  --surface-2: #2c323d;
+  --surface-3: #343b47;
+  --surface-inset: #1a1d23;
+  --border: #343b47;
+  --border-strong: #4a5363;
+
+  --text: #e6e9ef;
+  --text-dim: #b0b8c6;
+  --text-faint: #9aa3b2;
+
+  --accent: #5b98ff;
+  --accent-hover: #7aaeff;
+  --accent-fg: #07142b;
+  --accent-soft: rgba(91, 152, 255, 0.18);
+  --accent-ring: rgba(91, 152, 255, 0.6);
+
+  --info: #7db4f5;
+  --st-ren: #5b98ff;
+  --diff-hunk-bg: rgba(91, 152, 255, 0.12);
+
+  --scrim: rgba(10, 12, 16, 0.66);
+}
+
+:root[data-palette="midnight"][data-theme="light"] {
+  --bg: #eef1f6;
+  --surface-1: #ffffff;
+  --surface-2: #e8ecf3;
+  --surface-3: #dbe1ec;
+  --surface-inset: #f4f6fa;
+  --border: #d5dbe6;
+  --border-strong: #b8c1d1;
+
+  --text: #1b2230;
+  --text-dim: #424c5f;
+  --text-faint: #566073;
+
+  --accent: #1d5fd6;
+  --accent-hover: #174cb0;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(29, 95, 214, 0.11);
+  --accent-ring: rgba(29, 95, 214, 0.5);
+
+  --st-ren: #1d5fd6;
+  --diff-hunk-bg: rgba(29, 95, 214, 0.08);
+
+  --scrim: rgba(27, 34, 48, 0.42);
 }

@@ -218,6 +218,7 @@
 }
 
 .set-table {
+  font-size: 13px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;

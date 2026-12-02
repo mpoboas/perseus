@@ -2394,6 +2394,16 @@ function App() {
         lastError={lastError?.title ?? null}
         onShowError={() => lastError && toast.error(lastError.title, lastError.detail)}
         onCancel={cancellable ? cancelRunning : undefined}
+        pr={
+          hosting
+            ? (() => {
+                const p = pulls.find((x) => x.source_branch === status?.branch);
+                return p ? { number: p.number, state: p.draft ? "draft" : p.state } : null;
+              })()
+            : undefined
+        }
+        zoom={zoom}
+        onResetZoom={() => setZoomPref(ZOOM_DEFAULT)}
       />
 
       {menu && (

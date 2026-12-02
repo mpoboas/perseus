@@ -4,10 +4,11 @@ export type ThemePref = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 
 /** The colour set: each has a dark and a light variant, chosen by the theme preference. */
-export type Palette = "slate" | "indigo";
+export type Palette = "slate" | "indigo" | "midnight";
 export const PALETTES: { id: Palette; label: string }[] = [
   { id: "slate", label: "Slate" },
   { id: "indigo", label: "Indigo" },
+  { id: "midnight", label: "Midnight" },
 ];
 
 const KEY = "perseus.theme";
@@ -29,7 +30,8 @@ export function resolveTheme(pref: ThemePref): ResolvedTheme {
 
 export function getPalette(): Palette {
   try {
-    return localStorage.getItem(PALETTE_KEY) === "indigo" ? "indigo" : "slate";
+    const v = localStorage.getItem(PALETTE_KEY);
+    return v === "indigo" || v === "midnight" ? v : "slate";
   } catch {
     return "slate";
   }
