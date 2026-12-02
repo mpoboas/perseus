@@ -5,9 +5,44 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { afterEach } from "node:test";
 import { chromium } from "playwright-core";
 
 export const EXE = process.env.PERSEUS_EXE ?? resolve("target/release/perseus.exe");
+
+// One global Git configuration for the fixtures and the app alike, so the tests do not depend on
+// the machine's: a CI runner has no identity (every commit the app made failed there) and turns
+// on core.autocrlf, while a developer's own settings could change what the app shows.
+const GLOBAL_GITCONFIG = join(mkdtempSync(join(tmpdir(), "perseus-e2e-git-")), "gitconfig");
+writeFileSync(
+  GLOBAL_GITCONFIG,
+  [
+    "[user]",
+    "\tname = E2E",
+    "\temail = e2e@example.com",
+    "[commit]",
+    "\tgpgsign = false",
+    "[tag]",
+    "\tgpgsign = false",
+    "[core]",
+    "\tautocrlf = false",
+    "[init]",
+    "\tdefaultBranch = main",
+    "",
+  ].join("\n"),
+);
+process.env.GIT_CONFIG_GLOBAL = GLOBAL_GITCONFIG;
+
+// A picture of the app after every test, so a failure on CI can be seen and not only guessed at.
+// CI uploads the folder when the job fails.
+const SHOTS = resolve(process.env.E2E_SCREENSHOTS ?? "e2e-screenshots");
+let currentPage = null;
+afterEach(async (t) => {
+  if (!currentPage || currentPage.isClosed()) return;
+  mkdirSync(SHOTS, { recursive: true });
+  const name = `${t.fullName ?? t.name}`.replace(/[^\w.-]+/g, "_").slice(0, 150);
+  await currentPage.screenshot({ path: join(SHOTS, `${name}.png`), timeout: 5000 }).catch(() => undefined);
+});
 
 export function git(cwd, ...args) {
   return execFileSync(
@@ -66,12 +101,9 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
       ...extraEnv,
     },
-    // stderr is kept so a launch that fails can say why.
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  let stderr = "";
-  child.stderr.on("data", (d) => {
-    if (stderr.length < 8000) stderr += d;
+    // No pipes: WebView2's processes inherit them and outlive the app, and an open pipe keeps
+    // the test process alive after the last test (a CI run once waited six hours on one).
+    stdio: "ignore",
   });
   let exit = null;
   child.on("exit", (code, signal) => (exit = signal ?? code));
@@ -104,12 +136,11 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
         processes = `(could not list: ${e.message})`;
       }
     }
-    child.kill();
+    killTree(child);
     const crashLog = join(appdata, "dev.perseus.app", "perseus.log");
     const details = [
       `exe: ${EXE}`,
       `exit: ${exit ?? "still running"}`,
-      stderr && `stderr:\n${stderr}`,
       processes && `processes:\n${processes}`,
       existsSync(crashLog) && `crash log:\n${readFileSync(crashLog, "utf8").slice(-4000)}`,
     ].filter(Boolean);
@@ -125,6 +156,7 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
   }
   if (!page) throw new Error("the app window did not appear");
 
+  currentPage = page;
   const consoleErrors = [];
   page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
 
@@ -134,8 +166,9 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
     appdata: join(appdata, "dev.perseus.app"),
     consoleErrors,
     async stop() {
+      if (currentPage === page) currentPage = null;
       await browser.close().catch(() => undefined);
-      child.kill();
+      killTree(child);
       // The WebView2 processes outlive the app for a moment and share one user-data folder:
       // wait until the debug port is gone before the next launch can start.
       for (let i = 0; i < 50; i++) {
@@ -147,6 +180,18 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
       rmSync(root, { recursive: true, force: true });
     },
   };
+}
+
+/** Kills the app and the WebView2 processes it started, which `child.kill()` alone leaves behind. */
+function killTree(child) {
+  if (process.platform === "win32" && child.pid) {
+    try {
+      execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    } catch {
+      // Already gone.
+    }
+  }
+  child.kill();
 }
 
 /** Center of display row `i` of the graph (row 0 is the working-tree row when `wip` is set). */

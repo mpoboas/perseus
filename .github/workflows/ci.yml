@@ -64,6 +64,8 @@ jobs:
   windows-build:
     runs-on: windows-latest
     needs: check
+    # The build takes about 15 minutes and the end-to-end tests about 12; never the 6-hour default.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -77,6 +79,14 @@ jobs:
       - run: pnpm tauri build
       - name: End-to-end tests
         run: pnpm e2e
+        timeout-minutes: 30
+      - name: Screenshots of the end-to-end tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: e2e-screenshots/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: perseus-windows-installer
