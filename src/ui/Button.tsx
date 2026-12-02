@@ -5,7 +5,7 @@ import { Tooltip } from "./Tooltip";
 type IconType = ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: "primary" | "secondary" | "ghost" | "danger";
+  variant?: "primary" | "secondary" | "ghost" | "danger" | "tool";
   size?: "sm" | "md";
   icon?: IconType;
   loading?: boolean;
@@ -23,7 +23,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={disabled || loading}
       {...rest}
     >
-      {loading ? <Spinner size={14} /> : Icon && <Icon size={size === "sm" ? 13 : 15} />}
+      {loading ? <Spinner size={14} /> : Icon && <Icon size={variant === "tool" ? 18 : size === "sm" ? 13 : 15} />}
       {children && <span>{children}</span>}
     </button>
   );

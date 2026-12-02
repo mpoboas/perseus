@@ -184,6 +184,18 @@ pub fn run() {
             if let Some(args) = webview2_browser_args() {
                 window = window.additional_browser_args(&args);
             }
+            // The repository tabs are the title bar. macOS keeps its traffic lights, drawn over the
+            // web content; elsewhere the window has no frame and the tab row draws its own buttons.
+            #[cfg(target_os = "macos")]
+            {
+                window = window
+                    .title_bar_style(tauri::TitleBarStyle::Overlay)
+                    .hidden_title(true);
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                window = window.decorations(false);
+            }
             window.build()?;
 
             // The window (its title bar and its taskbar button) carries the white mark, which reads
