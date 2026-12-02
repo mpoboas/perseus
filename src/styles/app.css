@@ -143,51 +143,18 @@ mark {
   font-size: 11px;
   font-weight: 700;
 }
-.search-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  min-width: 230px;
-  padding: 0 8px 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-inset);
-  color: var(--text-faint);
-}
-.search-btn:hover {
-  border-color: var(--text-faint);
-  color: var(--text-dim);
-}
-.search-btn .shortcut {
-  margin-left: auto;
-}
-
-/* A narrower window drops the button labels (tooltips still name them), then shrinks the command
-   search to its icon, then the profile name. Kept after the rules it overrides. */
+/* A narrower window drops the button labels (tooltips still name them), then the profile name.
+   Kept after the rules it overrides. */
 .toolbar {
   container: toolbar / inline-size;
 }
-@container toolbar (max-width: 1760px) {
-  .tb-actions .btn {
-    gap: 0;
+@container toolbar (max-width: 1100px) {
+  .tb-actions .btn-tool,
+  .tb-group > .btn-tool {
+    min-width: 38px;
   }
-  .tb-actions .btn > span {
-    font-size: 0;
-  }
-  .tb-actions .btn > span .count-pill {
-    font-size: 11px;
-  }
-}
-@container toolbar (max-width: 1500px) {
-  .search-btn {
-    min-width: 0;
-    width: 34px;
-    padding: 0;
-    justify-content: center;
-  }
-  .search-btn > span,
-  .search-btn .shortcut {
+  .tb-actions .btn-tool > span,
+  .tb-group > .btn-tool > span {
     display: none;
   }
 }
@@ -1766,17 +1733,15 @@ mark {
   display: inline-flex;
   align-items: center;
 }
-.split-btn > .btn {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+.split-btn > .btn-tool {
+  padding-right: 4px;
 }
-.split-btn > .icon-btn {
-  width: 22px;
-  height: 30px;
-  border: 1px solid var(--border-strong);
-  border-left: 0;
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: var(--surface-2);
+.split-btn > .split-arrow {
+  align-self: center;
+  width: 14px;
+  height: 22px;
+  margin-left: -2px;
+  color: var(--text-faint);
 }
 .sb-cancel {
   padding: 0 8px;
@@ -1959,16 +1924,65 @@ mark {
   display: flex;
   align-items: flex-end;
   gap: 2px;
-  height: 34px;
-  padding: 4px 10px 0;
+  height: 38px;
+  padding: 8px 0 0 10px;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+/* The title bar: the traffic lights of macOS sit over the left edge. */
+.repo-tabs.mac {
+  padding-left: 78px;
+}
+.repo-tab-list {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
   overflow-x: auto;
+  scrollbar-width: none;
+}
+.repo-tabs > .icon-btn {
+  flex: none;
+  align-self: center;
+  margin-bottom: 2px;
+}
+.repo-tabs-drag {
+  flex: 1;
+  align-self: stretch;
+  min-width: 40px;
+}
+.win-controls {
+  display: flex;
+  align-self: stretch;
+  margin-top: -8px;
+  flex: none;
+}
+.win-btn {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-dim);
+}
+.win-btn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.win-btn:focus-visible {
+  outline-offset: -2px;
+}
+.win-close:hover {
+  background: #e81123;
+  color: #fff;
 }
 .repo-tab {
   display: flex;
   align-items: center;
   max-width: 220px;
+  flex: none;
   height: 30px;
   border: 1px solid transparent;
   border-bottom: 0;

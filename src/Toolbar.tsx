@@ -38,7 +38,7 @@ import { undoName } from "./lib/format";
 import { repoLabel, splitRecents } from "./lib/repos";
 import { bindingText, useBindings } from "./lib/shortcuts";
 import type { ThemePref } from "./lib/theme";
-import { Avatar, Button, IconButton, MenuButton, type MenuItem, Shortcut, Tooltip } from "./ui";
+import { Avatar, Button, IconButton, MenuButton, type MenuItem, Tooltip } from "./ui";
 import { Picker } from "./ui/Picker";
 
 interface Props {
@@ -317,21 +317,16 @@ export function Toolbar(p: Props) {
       {repo && (
         <div className="tb-group tb-actions" role="group" aria-label={t("tb.remoteActions")}>
           <Tooltip label={p.undoLabel ? `${t("tb.undoNamed", { what: undoName(p.undoLabel) })}${keys.undo[0] ? ` (${bindingText(keys.undo[0])})` : ""}` : t("tb.nothingToUndo")}>
-            <Button icon={Undo2} disabled={busy || !p.undoLabel} onClick={p.onUndo}>
+            <Button variant="tool" icon={Undo2} disabled={busy || !p.undoLabel} onClick={p.onUndo}>
               {t("tb.undo")}
             </Button>
           </Tooltip>
           <Tooltip label={p.redoLabel ? `${t("tb.redoNamed", { what: undoName(p.redoLabel) })}${keys.redo[0] ? ` (${bindingText(keys.redo[0])})` : ""}` : t("tb.nothingToRedo")}>
-            <Button icon={Redo2} disabled={busy || !p.redoLabel} onClick={p.onRedo}>
+            <Button variant="tool" icon={Redo2} disabled={busy || !p.redoLabel} onClick={p.onRedo}>
               {t("tb.redo")}
             </Button>
           </Tooltip>
           <div className="tb-sep" aria-hidden="true" />
-          <Tooltip label={t("tb.fetchTip")}>
-            <Button icon={RefreshCw} disabled={busy} onClick={p.onFetch}>
-              {t("tb.fetch")}
-            </Button>
-          </Tooltip>
           <div className="split-btn">
             <Tooltip
               label={
@@ -340,7 +335,7 @@ export function Toolbar(p: Props) {
                   : t("tb.noUpstreamToPull")
               }
             >
-              <Button icon={ArrowDownToLine} disabled={busy || !status?.upstream} onClick={p.onPull}>
+              <Button variant="tool" icon={ArrowDownToLine} disabled={busy || !status?.upstream} onClick={p.onPull}>
                 {t("tb.pull")}
                 {!!status?.behind && <span className="count-pill">{status.behind}</span>}
               </Button>
@@ -349,20 +344,22 @@ export function Toolbar(p: Props) {
               align="end"
               minWidth={250}
               items={[
+                { id: "fetch", label: t("tb.fetchTip"), icon: RefreshCw },
+                { id: "sep", separator: true },
                 { id: "sec", section: t("tb.pullWhenDiverged") },
                 { id: "ff_only", label: t("tb.pullRefuse"), checked: p.pullMode === "ff_only" },
                 { id: "merge", label: t("tb.pullMergeCommit"), checked: p.pullMode === "merge" },
                 { id: "rebase", label: t("tb.pullRebaseMine"), checked: p.pullMode === "rebase" },
               ]}
-              onPick={(id) => p.onPullMode(id as PullMode)}
+              onPick={(id) => (id === "fetch" ? p.onFetch() : p.onPullMode(id as PullMode))}
               render={({ open: _open, ...props }) => (
-                <IconButton icon={ChevronDown} label={t("tb.pullOptions")} size="md" disabled={busy} {...props} />
+                <IconButton icon={ChevronDown} label={t("tb.pullOptions")} size="sm" className="split-arrow" disabled={busy} {...props} />
               )}
             />
           </div>
           <div className="split-btn">
             <Tooltip label={publish ? t("tb.publishTip") : status?.upstream ? t("tb.pushTo", { upstream: status.upstream }) : t("tb.push")}>
-              <Button icon={ArrowUpFromLine} disabled={busy || !status?.branch} onClick={p.onPush}>
+              <Button variant="tool" icon={ArrowUpFromLine} disabled={busy || !status?.branch} onClick={p.onPush}>
                 {t(publish ? "tb.publish" : "tb.push")}
                 {!!status?.ahead && status.upstream && <span className="count-pill">{status.ahead}</span>}
               </Button>
@@ -376,29 +373,29 @@ export function Toolbar(p: Props) {
               ]}
               onPick={(id) => p.onPushVariant(id as "force" | "tags")}
               render={({ open: _open, ...props }) => (
-                <IconButton icon={ChevronDown} label={t("tb.pushOptions")} size="md" disabled={busy || !status?.branch} {...props} />
+                <IconButton icon={ChevronDown} label={t("tb.pushOptions")} size="sm" className="split-arrow" disabled={busy || !status?.branch} {...props} />
               )}
             />
           </div>
           <div className="tb-sep" aria-hidden="true" />
           <Tooltip label={t("tb.branchTip")}>
-            <Button icon={GitBranchPlus} disabled={busy} onClick={p.onNewBranch}>
+            <Button variant="tool" icon={GitBranchPlus} disabled={busy} onClick={p.onNewBranch}>
               {t("tb.branch")}
             </Button>
           </Tooltip>
           <Tooltip label={t("tb.stashTip")}>
-            <Button icon={Archive} disabled={busy || !status?.entries.length} onClick={p.onStash}>
+            <Button variant="tool" icon={Archive} disabled={busy || !status?.entries.length} onClick={p.onStash}>
               {t("tb.stash")}
             </Button>
           </Tooltip>
           <Tooltip label={t(p.stashCount > 0 ? "tb.popTip" : "tb.noStashes")}>
-            <Button icon={ArchiveRestore} disabled={busy || p.stashCount === 0} onClick={p.onPop}>
+            <Button variant="tool" icon={ArchiveRestore} disabled={busy || p.stashCount === 0} onClick={p.onPop}>
               {t("tb.pop")}
               {p.stashCount > 0 && <span className="count-pill">{p.stashCount}</span>}
             </Button>
           </Tooltip>
           {p.loading && (
-            <Button variant="ghost" icon={X} onClick={p.onCancelLoad}>
+            <Button variant="tool" icon={X} onClick={p.onCancelLoad}>
               {t("tb.stopLoading")}
             </Button>
           )}
@@ -408,11 +405,11 @@ export function Toolbar(p: Props) {
       <div className="tb-spacer" />
 
       <div className="tb-group">
-        <button className="search-btn" onClick={p.onPalette} aria-label={t("tb.openPalette")}>
-          <Search size={14} />
-          <span>{t("tb.searchCommands")}</span>
-          {keys.palette[0] && <Shortcut keys={keys.palette[0]} />}
-        </button>
+        <Tooltip label={t("tb.openPalette")} shortcut={keys.palette[0]}>
+          <Button variant="tool" icon={Search} aria-label={t("tb.openPalette")} onClick={p.onPalette}>
+            {t("tb.search")}
+          </Button>
+        </Tooltip>
 
         <MenuButton
           items={profileItems}

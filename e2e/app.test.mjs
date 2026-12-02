@@ -876,7 +876,8 @@ describe("Perseus asking for a login", () => {
   it("shows git's username and password questions and passes the answers to git", async () => {
     await page.locator(".recent-main", { hasText: "repo" }).click();
     await page.getByText(/1 commit/).waitFor();
-    await page.getByRole("button", { name: "Fetch" }).click();
+    await page.getByRole("button", { name: "Pull options" }).click();
+    await page.getByRole("menuitem", { name: /Fetch/ }).click();
 
     const dialog = page.getByRole("dialog");
     await dialog.getByText(/Username for/).waitFor({ timeout: 15000 });
@@ -894,7 +895,8 @@ describe("Perseus asking for a login", () => {
 
   it("lets the user cancel a prompt, and git then stops instead of hanging", async () => {
     seen.length = 0;
-    await page.getByRole("button", { name: "Fetch" }).click();
+    await page.getByRole("button", { name: "Pull options" }).click();
+    await page.getByRole("menuitem", { name: /Fetch/ }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText(/Username for/).waitFor({ timeout: 15000 });
     await dialog.getByRole("button", { name: "Cancel" }).click();

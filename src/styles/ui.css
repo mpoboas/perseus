@@ -62,6 +62,41 @@
   opacity: 0.45;
   cursor: default;
 }
+/* Toolbar button: no frame, icon above a small label. */
+.btn-tool {
+  position: relative;
+  flex-direction: column;
+  gap: 3px;
+  height: 46px;
+  min-width: 50px;
+  padding: 4px 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.1;
+}
+.btn-tool:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.btn-tool:disabled {
+  opacity: 0.35;
+}
+.btn-tool > span {
+  display: inline-flex;
+  align-items: center;
+}
+.btn-tool .count-pill {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  margin: 0;
+  font-size: 9.5px;
+}
 .btn-primary {
   background: var(--accent);
   border-color: transparent;

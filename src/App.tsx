@@ -2030,19 +2030,17 @@ function App() {
 
   return (
     <div className={toolbarLabels ? "app" : "app icons-only"}>
-      {tabs.length > 0 && repo && (
-        <RepoTabs
-          tabs={tabs}
-          activePath={repo.path}
-          recents={recents}
-          onSelect={(t) => t.path !== repo.path && void openRecent(t.path)}
-          onClose={(t) => void closeTab(t)}
-          onCloseOthers={(t) => void closeOtherTabs(t)}
-          onRename={(t) => setRenaming(t.path)}
-          onToggleFavorite={(t, fav) => void toggleFavorite(t.path, fav)}
-          onNew={() => void open()}
-        />
-      )}
+      <RepoTabs
+        tabs={repo ? tabs : []}
+        activePath={repo?.path ?? null}
+        recents={recents}
+        onSelect={(t) => t.path !== repo?.path && void openRecent(t.path)}
+        onClose={(t) => void closeTab(t)}
+        onCloseOthers={(t) => void closeOtherTabs(t)}
+        onRename={(t) => setRenaming(t.path)}
+        onToggleFavorite={(t, fav) => void toggleFavorite(t.path, fav)}
+        onNew={() => void open()}
+      />
 
       {settingsOpen && (
         <SettingsPage

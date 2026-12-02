@@ -2,7 +2,9 @@ import { useState } from "react";
 import { FolderGit2, Pencil, Plus, Star, X } from "lucide-react";
 import type { RecentRepo } from "./ipc";
 import { tabLabel } from "./lib/repos";
+import { isMac } from "./lib/shortcuts";
 import { IconButton, Menu, type MenuItem } from "./ui";
+import { WindowControls } from "./WindowControls";
 
 export interface Tab {
   path: string;
@@ -25,6 +27,7 @@ interface Props {
 /** One tab per repository the user keeps open. Switching reopens it; sizes and picks are remembered. */
 export function RepoTabs({ tabs, activePath, recents, onSelect, onClose, onCloseOthers, onRename, onToggleFavorite, onNew }: Props) {
   const [menu, setMenu] = useState<{ x: number; y: number; tab: Tab } | null>(null);
+  const mac = isMac();
   const favorite = (tab: Tab) => recents.some((r) => r.path === tab.path && r.favorite);
 
   const items = (tab: Tab): MenuItem[] => [
@@ -36,7 +39,8 @@ export function RepoTabs({ tabs, activePath, recents, onSelect, onClose, onClose
   ];
 
   return (
-    <div className="repo-tabs" role="tablist" aria-label="Open repositories">
+    <div className={mac ? "repo-tabs mac" : "repo-tabs"} data-tauri-drag-region>
+      <div className="repo-tab-list" role="tablist" aria-label="Open repositories">
       {tabs.map((t) => {
         const label = tabLabel(t, recents);
         return (
@@ -65,7 +69,10 @@ export function RepoTabs({ tabs, activePath, recents, onSelect, onClose, onClose
           </div>
         );
       })}
+      </div>
       <IconButton icon={Plus} label="Open another repository" size="sm" onClick={onNew} />
+      <div className="repo-tabs-drag" data-tauri-drag-region />
+      {!mac && <WindowControls />}
       {menu && (
         <Menu
           x={menu.x}
