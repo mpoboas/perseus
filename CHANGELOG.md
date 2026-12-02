@@ -34,8 +34,10 @@ The first public version of Perseus: a fast, free and open-source visual Git cli
   screen readers has not been done yet (`docs/accessibility.md`).
 
 **Platforms**
-- Windows is the best tested platform. macOS now builds as an app and a disk image, and the app has been launched; Linux builds in
-  CI but has not been run by hand.
+- Windows is the best tested platform: the installer is built and the end-to-end tests run against it in CI.
+  macOS gets one disk image for Apple silicon and Intel (macOS 12 or later), and the app has been launched;
+  Linux builds in CI but has not been run by hand.
+- Downloads are on the GitHub releases page.
 - Installers are not code-signed or notarized yet, so Windows SmartScreen and macOS Gatekeeper will warn on first
   launch (`docs/releasing.md`).
 

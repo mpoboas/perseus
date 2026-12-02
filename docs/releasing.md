@@ -18,16 +18,30 @@ need the owner's accounts, money or keys are listed separately so nothing is mis
   signature); the `.app` was launched and opened its window, the `.dmg` was built but not opened on a clean Mac.
   The Linux bundles have not been run.
 
+## Publishing a release
+
+`.github/workflows/release.yml` runs when a tag `vX.Y.Z` is pushed. It checks that the tag matches
+the version in `package.json`, `tauri.conf.json` and `src-tauri/Cargo.toml` and that `CHANGELOG.md`
+has a section for it, builds the Windows installer (`.exe`), a universal macOS disk image (Apple
+silicon and Intel) and the Linux `.AppImage` / `.deb`, and publishes them as a GitHub release whose
+notes are that CHANGELOG section plus the download and first-launch instructions. The OAuth client
+IDs come from the repository variables `PERSEUS_GITHUB_CLIENT_ID` and `PERSEUS_GITLAB_CLIENT_ID`
+(*Settings → Secrets and variables → Actions → Variables*); without them the app offers only a token.
+
+For a universal macOS build locally: `rustup target add x86_64-apple-darwin`, then
+`pnpm tauri build --target universal-apple-darwin --bundles dmg`. `scripts/prepare-helper.mjs`
+builds the helpers for both architectures and joins them with `lipo`.
+
 ## Release checklist
 
 1. All CI jobs green on `main`.
 2. Bump the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (and the
    crates that carry one) to the same number.
-3. Write the release notes from `git log <last-tag>..HEAD --format=%s` into a GitHub release draft.
-   Commit subjects are the changelog; they are one line each by convention.
+3. Write the version's section of `CHANGELOG.md` from `git log <last-tag>..HEAD --format=%s`; it
+   becomes the release notes. Commit subjects are the detailed changelog, one line each.
 4. Download the three artifacts and run them on clean machines: install, open a repository, fetch,
    commit, push over HTTPS and SSH, uninstall.
-5. Tag `vX.Y.Z` and publish the draft.
+5. Tag `vX.Y.Z` and push the tag: the release workflow builds and publishes everything.
 
 ## Owner-only items (not done)
 
