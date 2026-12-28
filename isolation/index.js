@@ -100,6 +100,8 @@ const ALLOWED = new Set([
   "links_registered",
   "watch_repo",
   "unwatch_repo",
+  "check_update",
+  "install_update",
 ]);
 
 // Tauri's own plumbing, not an app command. When a Channel message is larger than 8 KiB (every

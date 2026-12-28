@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { UpdatesSection } from "../UpdateBanner";
 import { type LfsStatus, type LogEntry, type Profile, type ProfilesSnapshot, type RepoInfo, activityLog, lfsStatus, lfsTrack, linksRegistered, registerLinks } from "../ipc";
 import { AVATAR_PREF, GRAVATAR_PREF } from "../lib/avatars";
 import { absoluteTime, relativeTime } from "../lib/format";
@@ -66,6 +67,8 @@ export function GeneralPage() {
       <Section title="Links">
         <LinksRow />
       </Section>
+
+      <UpdatesSection />
 
       <Section title="Your Git configuration">
         <p className="set-note">

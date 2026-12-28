@@ -34,26 +34,38 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Each installer's updater bundle and its signature (`.sig`) go up too: installed copies
+          # update from them (see `latest.json` below).
           - os: windows-latest
             args: --bundles nsis
-            files: target/release/bundle/nsis/*.exe
-          # One disk image for Apple silicon and Intel Macs.
+            files: |
+              target/release/bundle/nsis/*.exe
+              target/release/bundle/nsis/*.exe.sig
+          # One disk image for Apple silicon and Intel Macs; the updater uses the `.app.tar.gz`.
           - os: macos-latest
-            args: --target universal-apple-darwin --bundles dmg
+            args: --target universal-apple-darwin --bundles app,dmg
             targets: aarch64-apple-darwin,x86_64-apple-darwin
-            files: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            files: |
+              target/universal-apple-darwin/release/bundle/dmg/*.dmg
+              target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+              target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
           # The oldest supported Ubuntu, so the AppImage runs on older glibc too.
           - os: ubuntu-22.04
             args: --bundles appimage,deb
             files: |
               target/release/bundle/appimage/*.AppImage
+              target/release/bundle/appimage/*.AppImage.sig
               target/release/bundle/deb/*.deb
+              target/release/bundle/deb/*.deb.sig
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       # Public OAuth client IDs (no secret), so the published app can sign in to GitHub and GitLab.
       PERSEUS_GITHUB_CLIENT_ID: ${{ vars.PERSEUS_GITHUB_CLIENT_ID }}
       PERSEUS_GITLAB_CLIENT_ID: ${{ vars.PERSEUS_GITLAB_CLIENT_ID }}
+      # Signs the updater bundles; the public half is `plugins.updater.pubkey` in tauri.conf.json.
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux webview dependencies
@@ -71,7 +83,8 @@ jobs:
         with:
           targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
-      - run: pnpm tauri build ${{ matrix.args }}
+      # tauri.release.conf.json turns on the updater bundles, which need the signing key.
+      - run: pnpm tauri build --config src-tauri/tauri.release.conf.json ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.os }}
@@ -83,6 +96,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v4
         with:
           path: dist-release
@@ -94,7 +110,8 @@ jobs:
             $0 ~ "^## " v { on = 1; next }
             on && /^## / { exit }
             on { print }
-          ' CHANGELOG.md > notes.md
+          ' CHANGELOG.md > changelog-notes.md
+          cp changelog-notes.md notes.md
           cat >> notes.md <<'EOF'
 
           ## Downloads
@@ -103,16 +120,29 @@ jobs:
           - **macOS** (Apple silicon and Intel, macOS 12 or later): `Perseus_*_universal.dmg`
           - **Linux**: `.AppImage` or `.deb` (built, not yet tested by hand)
 
+          Perseus 0.2.0 and later update themselves: the `.sig`, `.app.tar.gz` and `latest.json`
+          files are for that, not for downloading by hand.
+
           The installers are not code-signed yet. On Windows, SmartScreen may say it protected your PC:
           choose *More info → Run anyway*. On macOS, the first time, right-click `Perseus.app` →
           *Open* → *Open* (or *System Settings → Privacy & Security → Open Anyway*).
           EOF
+      - name: Update manifest (latest.json)
+        run: |
+          # The Linux bundles arrive in subfolders (appimage/, deb/): gather the files in one place.
+          mkdir assets
+          find dist-release -type f -exec mv {} assets/ \;
+          # Tauri names the macOS updater bundle after the app only; give it the version.
+          tag="${GITHUB_REF_NAME#v}"
+          mv assets/Perseus.app.tar.gz "assets/Perseus_${tag}_universal.app.tar.gz"
+          mv assets/Perseus.app.tar.gz.sig "assets/Perseus_${tag}_universal.app.tar.gz.sig"
+          node scripts/updater-manifest.mjs assets "$tag" changelog-notes.md "$GITHUB_REPOSITORY" > assets/latest.json
+          cat assets/latest.json
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The Linux bundles arrive in subfolders (appimage/, deb/): upload the files, not folders.
-          mapfile -t files < <(find dist-release -type f)
+          mapfile -t files < <(find assets -type f)
           gh release create "$GITHUB_REF_NAME" "${files[@]}" \
             --title "Perseus ${GITHUB_REF_NAME#v}" \
             --notes-file notes.md \
