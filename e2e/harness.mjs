@@ -112,10 +112,13 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
   child.on("exit", (code, signal) => (exit = signal ?? code));
   child.on("error", (e) => (exit = e.message));
 
+  // The first launch on a fresh CI machine starts WebView2 cold, which once took longer than the
+  // 20 s this used to wait. An app that has exited is not waited for.
+  const deadline = Date.now() + 90_000;
   let browser;
-  for (let i = 0; i < 100 && !browser; i++) {
+  while (!browser && exit === null && Date.now() < deadline) {
     try {
-      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 15_000 });
     } catch {
       await new Promise((r) => setTimeout(r, 200));
     }
@@ -150,7 +153,7 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
     throw new Error(`could not attach to the app's WebView2\n${details.join("\n")}`);
   }
   let page;
-  for (let i = 0; i < 100 && !page; i++) {
+  while (!page && exit === null && Date.now() < deadline) {
     page = browser
       .contexts()
       .flatMap((c) => c.pages())
