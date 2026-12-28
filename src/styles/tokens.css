@@ -1,7 +1,7 @@
 /*
  * Design tokens. Every color, radius and shadow in the app comes from here, so a theme is
  * just a second set of values. `theme-init.js` sets data-theme on <html> before first paint.
- * The canvas graph reads the --lane-*, --ref-* and --graph-* tokens at draw time.
+ * The canvas graph reads the --lane-* and --graph-* tokens at draw time.
  */
 
 :root {
@@ -23,7 +23,7 @@
   --dur-fast: 90ms;
   --dur: 160ms;
 
-  /* Dark (default) */
+  /* Dark, Slate */
   --bg: #0d0f13;
   --surface-1: #13161c;
   --surface-2: #191d25;
@@ -68,16 +68,12 @@
   --scrim: rgba(4, 6, 10, 0.62);
 
   /* Graph (read by the canvas renderer) */
+  --graph-bg: #13161c;
   --graph-hover: rgba(255, 255, 255, 0.04);
   --graph-selected: #2f5fd0;
   --graph-selected-text: #ffffff;
   --graph-selected-edge: #9db4ff;
   --graph-wip: #a3abbb;
-  --ref-head: #4cc38a;
-  --ref-branch: #6f8fff;
-  --ref-remote: #b98bd4;
-  --ref-tag: #e7ae45;
-  --ref-text-on: #0b0e14;
 
   --lane-0: #3fd0c8;
   --lane-1: #f0a35e;
@@ -137,16 +133,12 @@
   --shadow-sm: 0 1px 2px rgba(25, 32, 56, 0.12);
   --scrim: rgba(24, 30, 48, 0.4);
 
+  --graph-bg: #ffffff;
   --graph-hover: rgba(25, 32, 56, 0.04);
   --graph-selected: #2a56c8;
   --graph-selected-text: #ffffff;
   --graph-selected-edge: #163a9c;
   --graph-wip: #676f7e;
-  --ref-head: #187b4e;
-  --ref-branch: #3b5bdb;
-  --ref-remote: #8e4fb8;
-  --ref-tag: #a26900;
-  --ref-text-on: #ffffff;
 
   --lane-0: #12968f;
   --lane-1: #e0701a;
@@ -189,11 +181,11 @@
   --diff-hunk-bg: rgba(143, 157, 255, 0.12);
 
   --scrim: rgba(3, 4, 16, 0.66);
+  --graph-bg: #101336;
   --graph-selected: #3f48c9;
   --graph-selected-text: #ffffff;
   --graph-selected-edge: #b4bcff;
   --graph-wip: #b4b9e6;
-  --ref-branch: #8f9dff;
   --lane-3: #8f9dff;
 }
 
@@ -224,38 +216,53 @@
   --graph-selected-text: #ffffff;
   --graph-selected-edge: #1f2394;
   --graph-wip: #5f669c;
-  --ref-branch: #4348d6;
   --lane-3: #4348d6;
 }
 
 /*
- * Third palette: Midnight, a blue-grey that leans dark. Like Indigo it only restates what differs.
+ * The default palette: Midnight, a neutral blue-grey with the graph a step darker than the panels
+ * around it. Like Indigo it only restates what differs from the slate sets above.
  * The accent is a touch lighter than a pure #4c8dff so it stays readable on the raised surfaces.
  */
 :root[data-palette="midnight"][data-theme="dark"] {
-  --bg: #1e2128;
-  --surface-1: #252a33;
-  --surface-2: #2c323d;
-  --surface-3: #343b47;
-  --surface-inset: #1a1d23;
-  --border: #343b47;
-  --border-strong: #4a5363;
+  --bg: #1e2026;
+  --surface-1: #282b32;
+  --surface-2: #30343d;
+  --surface-3: #3a3f4a;
+  --surface-inset: #1a1c21;
+  --border: #3a3f49;
+  --border-strong: #545b69;
 
   --text: #e6e9ef;
   --text-dim: #b0b8c6;
-  --text-faint: #9aa3b2;
+  --text-faint: #a0a8b6;
 
-  --accent: #5b98ff;
+  --accent: #66a0ff;
   --accent-hover: #7aaeff;
   --accent-fg: #07142b;
-  --accent-soft: rgba(91, 152, 255, 0.18);
-  --accent-ring: rgba(91, 152, 255, 0.6);
+  --accent-soft: rgba(102, 160, 255, 0.18);
+  --accent-ring: rgba(102, 160, 255, 0.6);
 
   --info: #7db4f5;
-  --st-ren: #5b98ff;
-  --diff-hunk-bg: rgba(91, 152, 255, 0.12);
+  --st-ren: #66a0ff;
+  --diff-hunk-bg: rgba(102, 160, 255, 0.12);
 
   --scrim: rgba(10, 12, 16, 0.66);
+
+  --graph-bg: #1c1e23;
+  --graph-selected: #2c3a63;
+  --graph-selected-edge: #66a0ff;
+
+  --lane-0: #1fb6c9;
+  --lane-1: #3f8cff;
+  --lane-2: #9a70f2;
+  --lane-3: #cc55d6;
+  --lane-4: #ea5c9f;
+  --lane-5: #ef5f5f;
+  --lane-6: #f08a3e;
+  --lane-7: #e2b53f;
+  --lane-8: #74c152;
+  --lane-9: #31b98c;
 }
 
 :root[data-palette="midnight"][data-theme="light"] {
@@ -281,4 +288,15 @@
   --diff-hunk-bg: rgba(29, 95, 214, 0.08);
 
   --scrim: rgba(27, 34, 48, 0.42);
+
+  --lane-0: #0b8a9e;
+  --lane-1: #1d5fd6;
+  --lane-2: #7440d0;
+  --lane-3: #a9309f;
+  --lane-4: #c92f78;
+  --lane-5: #c9302c;
+  --lane-6: #b85c00;
+  --lane-7: #8a6d00;
+  --lane-8: #3b7f1f;
+  --lane-9: #14805b;
 }

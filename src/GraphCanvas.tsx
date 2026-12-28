@@ -14,6 +14,7 @@ import type { RefInfo } from "./ipc";
 import { absoluteTime, avatarColor, initials, relativeTime } from "./lib/format";
 import { describeCommit, describeWip, mirroredRows } from "./lib/graphA11y";
 import { scrollMap } from "./lib/scrollMap";
+import { CHIP_FILL, HEAD_FILL, inkOn, mix, rgba } from "./lib/color";
 import { avatarImage, ownerImage, subscribeAvatars } from "./lib/avatars";
 import { Avatar, EmptyState, Menu, type MenuItem, Skeleton, Splitter } from "./ui";
 import { useT } from "./i18n";
@@ -34,13 +35,20 @@ const AVATAR_D = 18;
 const REF_PAD = 8;
 const ICON = 12;
 /** Space above and below each row's colour band. */
-const BAND_GAP = 3;
+const BAND_GAP = 2;
+/** The bright edge that closes a band, just before the message. */
+const BAND_EDGE = 3;
+/** Radius of the corner where a line turns from its lane towards a commit. */
+const CORNER = 8;
 
 // Icon outlines from the lucide set (24x24), painted straight onto the canvas.
 const PATH_LAPTOP = new Path2D(
   "M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16",
 );
 const PATH_CLOUD = new Path2D("M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z");
+const PATH_TAG = new Path2D(
+  "M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42zM7.5 7.5h.01",
+);
 const PATH_CHECK = new Path2D("M20 6 9 17l-5-5");
 
 function icon(ctx: CanvasRenderingContext2D, path: Path2D, x: number, y: number, color: string) {
@@ -57,13 +65,6 @@ function icon(ctx: CanvasRenderingContext2D, path: Path2D, x: number, y: number,
   ctx.restore();
 }
 
-/** `#rrggbb` plus an alpha as an `rgba()` string (the lane tokens are plain hex). */
-function rgba(hex: string, alpha: number): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return hex;
-  const n = parseInt(m[1], 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
-}
 const TOOLTIP_DELAY_MS = 450;
 const EDGE_SCROLL_ZONE = 28;
 const EDGE_SCROLL_STEP = 14;
@@ -83,14 +84,11 @@ interface Palette {
   selectedText: string;
   selectedEdge: string;
   wip: string;
-  head: string;
-  branch: string;
-  remote: string;
-  tag: string;
-  onChip: string;
   add: string;
   mod: string;
   del: string;
+  inset: string;
+  borderStrong: string;
   font: string;
 }
 
@@ -99,7 +97,9 @@ function readPalette(): Palette {
   const v = (name: string) => css.getPropertyValue(name).trim();
   return {
     lanes: Array.from({ length: LANE_COUNT }, (_, i) => v(`--lane-${i}`)),
-    bg: v("--surface-1"),
+    bg: v("--graph-bg"),
+    inset: v("--surface-inset"),
+    borderStrong: v("--border-strong"),
     text: v("--text"),
     dim: v("--text-dim"),
     faint: v("--text-faint"),
@@ -110,11 +110,6 @@ function readPalette(): Palette {
     selectedText: v("--graph-selected-text") || "#fff",
     selectedEdge: v("--graph-selected-edge") || v("--accent"),
     wip: v("--graph-wip"),
-    head: v("--ref-head"),
-    branch: v("--ref-branch"),
-    remote: v("--ref-remote"),
-    tag: v("--ref-tag"),
-    onChip: v("--ref-text-on"),
     add: v("--st-add"),
     mod: v("--st-mod"),
     del: v("--st-del"),
@@ -139,12 +134,17 @@ function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number): string 
 function line(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
   ctx.beginPath();
   ctx.moveTo(x0, y0);
-  if (x0 === x1) {
-    ctx.lineTo(x1, y1);
-  } else {
-    const my = (y0 + y1) / 2;
-    ctx.bezierCurveTo(x0, my, x1, my, x1, y1);
-  }
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+}
+
+/** A lane's line from the row's edge (`edgeY`) to a commit: straight down the lane, one rounded corner, straight across. */
+function elbow(ctx: CanvasRenderingContext2D, laneX: number, edgeY: number, nodeX: number, nodeY: number) {
+  if (laneX === nodeX) return line(ctx, laneX, edgeY, nodeX, nodeY);
+  ctx.beginPath();
+  ctx.moveTo(laneX, edgeY);
+  ctx.arcTo(laneX, nodeY, nodeX, nodeY, Math.min(CORNER, Math.abs(nodeX - laneX), Math.abs(nodeY - edgeY)));
+  ctx.lineTo(nodeX, nodeY);
   ctx.stroke();
 }
 
@@ -157,12 +157,6 @@ export interface WipSummary {
   modified: number;
   deleted: number;
 }
-
-/** Lucide's pencil, drawn by hand because the canvas cannot host an SVG component. */
-const PENCIL = [
-  new Path2D("M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"),
-  new Path2D("m15 5 4 4"),
-];
 
 interface Props {
   store: CommitStore;
@@ -360,7 +354,7 @@ export function GraphCanvas({
       const x0 = laneX(row.graph.lane);
       const x1 = base + gW;
       if (x1 <= x0) continue;
-      ctx.fillStyle = rgba(lane(row.graph.color), 0.3);
+      ctx.fillStyle = rgba(lane(row.graph.color), 0.26);
       ctx.fillRect(x0, yOf(d) + BAND_GAP, x1 - x0, ROW_H - BAND_GAP * 2);
     }
 
@@ -377,6 +371,14 @@ export function GraphCanvas({
         ctx.fillStyle = pal.hover;
         ctx.fillRect(0, yOf(d), w, ROW_H);
       }
+    }
+
+    // Every band ends in a bright edge in its own colour, on selected rows too.
+    for (let d = Math.max(firstDisplay, off); latest.current.bands && d <= lastDisplay; d++) {
+      const row = store.rows[d - off];
+      if (!row) break;
+      ctx.fillStyle = lane(row.graph.color);
+      ctx.fillRect(base + gW - BAND_EDGE, yOf(d) + BAND_GAP, BAND_EDGE, ROW_H - BAND_GAP * 2);
     }
 
     // Column dividers.
@@ -449,35 +451,26 @@ export function GraphCanvas({
       }
       for (const [ln, c] of g.incoming) {
         ctx.strokeStyle = lane(c);
-        line(ctx, laneX(ln), y, nx, cy);
+        elbow(ctx, laneX(ln), y, nx, cy);
       }
       for (const [ln, c] of g.outgoing) {
         ctx.strokeStyle = lane(c);
-        line(ctx, nx, cy, laneX(ln), y + ROW_H);
+        elbow(ctx, laneX(ln), y + ROW_H, nx, cy);
       }
 
       // A line from the ref chips to the node ties the label to its commit.
       const layout = chipLayouts.get(d);
       if (layout && layout.items.length > 0) {
         ctx.strokeStyle = lane(g.color);
-        ctx.globalAlpha = 0.55;
-        ctx.lineWidth = 1.5;
-        line(ctx, REF_PAD + layout.end + 3, cy, nx, cy);
+        ctx.globalAlpha = 0.5;
+        ctx.lineWidth = 1;
+        line(ctx, REF_PAD + layout.end, cy, nx, cy);
         ctx.globalAlpha = 1;
         ctx.lineWidth = 2;
       }
 
       const merge = row.parents.length > 1;
       const radius = merge ? NODE_R : AVATAR_R;
-      const isHead = r === headIdx;
-      if (isHead) {
-        ctx.beginPath();
-        ctx.arc(nx, cy, radius + 4, 0, Math.PI * 2);
-        ctx.strokeStyle = pal.head;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.lineWidth = 2;
-      }
       // A background-colored halo separates the node from the lines running through it.
       ctx.beginPath();
       ctx.arc(nx, cy, radius + 1.5, 0, Math.PI * 2);
@@ -533,22 +526,20 @@ export function GraphCanvas({
       const cy = yOf(d) + ROW_H / 2;
 
       if (d < off && wipInfo) {
-        ctx.save();
-        ctx.translate(messageLeft, cy - 7);
-        ctx.scale(14 / 24, 14 / 24);
-        ctx.strokeStyle = pal.wip;
-        ctx.lineWidth = 2.2;
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        for (const path of PENCIL) ctx.stroke(path);
-        ctx.restore();
-        ctx.font = `600 13px ${pal.font}`;
+        // Looks like the message box it stands for: the commit message is written by selecting the row.
+        const boxW = Math.max(60, Math.min(260, messageRight - messageLeft - 90));
+        ctx.beginPath();
+        ctx.roundRect(messageLeft, cy - 10, boxW, 20, 3);
+        ctx.fillStyle = pal.inset;
+        ctx.fill();
+        ctx.strokeStyle = pal.borderStrong;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.font = `13px ${pal.font}`;
         ctx.textAlign = "left";
-        ctx.fillStyle = isSel(d) ? pal.selectedText : pal.text;
-        const label = "// WIP";
-        const labelX = messageLeft + 22;
-        ctx.fillText(label, labelX, cy);
-        let x = labelX + ctx.measureText(label).width + 12;
+        ctx.fillStyle = pal.dim;
+        ctx.fillText("// WIP", messageLeft + 8, cy + 0.5);
+        let x = messageLeft + boxW + 12;
         ctx.font = `600 12px ${pal.font}`;
         for (const [n, sign, color] of [
           [wipInfo.added, "+", pal.add],
@@ -572,9 +563,9 @@ export function GraphCanvas({
       if (datW > 0) {
         ctx.font = `12px ${pal.font}`;
         ctx.fillStyle = isSel(d) ? pal.selectedText : pal.faint;
-        ctx.textAlign = "right";
+        ctx.textAlign = "left";
         const stamp = absolute ? absoluteTime(row.time) : relativeTime(row.time, now);
-        clipped(w - datW, datW, d, () => ctx.fillText(stamp, w - 12, cy));
+        clipped(w - datW, datW, d, () => ctx.fillText(stamp, w - datW + 12, cy));
       }
 
       // Author: the name in muted text; the picture only when the preference asks for it.
@@ -616,23 +607,12 @@ export function GraphCanvas({
         for (const it of layout.items) {
           const x = REF_PAD + it.x;
           const head = it.chip.kind === "head";
-          const tag = it.chip.kind === "tag";
-          const accent = tag ? pal.tag : laneColor;
+          const fill = mix(laneColor, pal.bg, head ? HEAD_FILL : CHIP_FILL);
+          const ink = inkOn(fill);
           ctx.beginPath();
-          ctx.roundRect(x, cy - CHIP_H / 2, it.w, CHIP_H, 5);
-          let ink: string;
-          if (head) {
-            ctx.fillStyle = pal.head;
-            ctx.fill();
-            ink = pal.onChip;
-          } else {
-            ctx.fillStyle = rgba(accent, 0.24);
-            ctx.fill();
-            ctx.strokeStyle = rgba(accent, 0.7);
-            ctx.lineWidth = 1;
-            ctx.stroke();
-            ink = isSel(d) ? pal.selectedText : pal.text;
-          }
+          ctx.roundRect(x, cy - CHIP_H / 2, it.w, CHIP_H, 3);
+          ctx.fillStyle = fill;
+          ctx.fill();
           let tx = x + 6;
           if (head) {
             icon(ctx, PATH_CHECK, tx, cy - ICON / 2, ink);
@@ -641,32 +621,36 @@ export function GraphCanvas({
           ctx.fillStyle = ink;
           ctx.textAlign = "left";
           ctx.fillText(it.label, tx, cy + 0.5);
-          tx += ctx.measureText(it.label).width + 5;
-          // A laptop means the branch exists on this computer; a cloud, on a remote.
-          if (it.chip.local) {
-            icon(ctx, PATH_LAPTOP, tx, cy - ICON / 2, ink);
-            tx += ICON + 3;
-          }
+          // At the right end, where it lives: a cloud (or the owner's picture) for a remote, a laptop for this computer.
+          let ix = x + it.w - 5 - ICON;
           if (it.chip.remotes.length > 0) {
             const owner = ownerImage();
             if (owner) {
               ctx.save();
               ctx.beginPath();
-              ctx.arc(tx + ICON / 2, cy, ICON / 2, 0, Math.PI * 2);
+              ctx.arc(ix + ICON / 2, cy, ICON / 2, 0, Math.PI * 2);
               ctx.clip();
-              ctx.drawImage(owner, tx, cy - ICON / 2, ICON, ICON);
+              ctx.drawImage(owner, ix, cy - ICON / 2, ICON, ICON);
               ctx.restore();
             } else {
-              icon(ctx, PATH_CLOUD, tx, cy - ICON / 2, ink);
+              icon(ctx, PATH_CLOUD, ix, cy - ICON / 2, ink);
             }
+            ix -= ICON + 3;
           }
+          if (it.chip.local) icon(ctx, PATH_LAPTOP, ix, cy - ICON / 2, ink);
+          else if (it.chip.kind === "tag") icon(ctx, PATH_TAG, ix, cy - ICON / 2, ink);
           if (!layout.ghost) rowBadges.push({ ref: it.chip.ref, x, w: it.w });
         }
         ctx.globalAlpha = 1;
         if (layout.more > 0) {
-          ctx.fillStyle = pal.faint;
-          ctx.textAlign = "left";
-          ctx.fillText(`+${layout.more}`, REF_PAD + layout.end + 6, cy + 0.5);
+          const fill = mix(laneColor, pal.bg, CHIP_FILL);
+          ctx.beginPath();
+          ctx.roundRect(base - REF_PAD - MORE_W, cy - CHIP_H / 2, MORE_W, CHIP_H, 3);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.fillStyle = inkOn(fill);
+          ctx.textAlign = "center";
+          ctx.fillText(`+${layout.more}`, base - REF_PAD - MORE_W / 2, cy + 0.5);
         }
       }
       if (rowBadges.length) badges.current.set(r, rowBadges);
@@ -1204,7 +1188,7 @@ interface Chip {
 /**
  * One chip per branch name: a local branch and its remote copies (`main`, `origin/main`) share a
  * chip that shows a laptop and/or a cloud. The checked-out branch absorbs the separate "HEAD"
- * token and is drawn green; a detached HEAD keeps its own chip. `origin/HEAD` is noise and is
+ * token and is drawn brighter; a detached HEAD keeps its own chip. `origin/HEAD` is noise and is
  * dropped. Order: checked out, local, remote-only, tags.
  */
 function chipsFor(
@@ -1280,33 +1264,34 @@ interface ChipLayout {
 }
 
 /** Width a chip needs besides its label: padding, the check mark, and one icon per place it lives. */
-const chipExtras = (c: Chip) =>
-  12 + (c.kind === "head" ? ICON + 3 : 0) + (c.local ? ICON + 3 : 0) + (c.remotes.length > 0 ? ICON + 3 : 0) + (c.local || c.remotes.length ? 2 : 0);
+const chipExtras = (c: Chip) => {
+  const icons = (c.local || c.kind === "tag" ? 1 : 0) + (c.remotes.length > 0 ? 1 : 0);
+  return 12 + (c.kind === "head" ? ICON + 3 : 0) + icons * (ICON + 3) + (icons ? 4 : 0);
+};
+
+/** The "+N" chip that stands for the labels without room. */
+const MORE_W = 28;
+const CHIP_GAP = 3;
 
 /**
  * Lays chips out left to right inside `maxW`. The first chip is always shown, shortened with an
- * ellipsis if it alone is too wide; the rest are dropped into a "+N" count.
+ * ellipsis if it alone is too wide; the rest are dropped into a "+N" chip. The last one is stretched,
+ * so that the labels of all rows end at the same place.
  */
 function layoutChips(ctx: CanvasRenderingContext2D, chips: Chip[], maxW: number): ChipLayout {
   const items: ChipLayout["items"] = [];
   let x = 0;
-  const reserve = 26;
   for (const chip of chips) {
-    let label = chip.label;
-    const extras = chipExtras(chip);
-    let w = ctx.measureText(label).width + extras;
-    const limit = maxW - (chips.length > 1 ? reserve : 0);
-    if (items.length === 0 && w > limit) {
-      const room = Math.max(24, limit) - extras;
-      while (label.length > 1 && ctx.measureText(`${label}…`).width > room) label = label.slice(0, -1);
-      label = `${label}…`;
-      w = ctx.measureText(label).width + extras;
-    }
     const more = chips.length - items.length - 1;
-    if (items.length > 0 && x + w > maxW - (more > 0 ? reserve : 0)) break;
-    items.push({ chip, x, w, label });
-    x += w + 4;
+    const room = maxW - x - (more > 0 ? MORE_W + CHIP_GAP : 0);
+    const extras = chipExtras(chip);
+    const w = ctx.measureText(chip.label).width + extras;
+    if (items.length > 0 && w > room) break;
+    items.push({ chip, x, w: Math.min(w, room), label: fit(ctx, chip.label, room - extras) });
+    x += w + CHIP_GAP;
   }
+  const more = chips.length - items.length;
   const last = items[items.length - 1];
-  return { items, more: chips.length - items.length, end: last ? last.x + last.w : 0 };
+  if (last) last.w = Math.max(24, maxW - last.x - (more > 0 ? MORE_W + CHIP_GAP : 0));
+  return { items, more, end: last ? maxW : 0 };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error type error without the @types/node package (as in vite.config.ts)
 import { readFileSync } from "node:fs";
+import { CHIP_FILL, HEAD_FILL, inkOn, mix, ratio } from "./color";
 
 // Vitest hands back an empty string for a stylesheet imported with `?raw`, so it is read from disk.
 const tokens: string = readFileSync(new URL("../styles/tokens.css", import.meta.url), "utf8");
@@ -25,20 +26,6 @@ const THEMES: Record<string, Record<string, string>> = {
   "midnight dark": theme([":root", ':root[data-palette="midnight"][data-theme="dark"]']),
   "midnight light": theme([":root", ':root[data-theme="light"]', ':root[data-palette="midnight"][data-theme="light"]']),
 };
-
-function luminance(hex: string): number {
-  const n = parseInt(hex.slice(1), 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
-    const v = c / 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-export function ratio(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 const SURFACES = ["--bg", "--surface-1", "--surface-2", "--surface-3"];
 
@@ -69,13 +56,21 @@ describe.each(Object.entries(THEMES))("contrast in %s", (_name, vars) => {
   });
 
   it("keeps branch and tag labels in the graph readable", () => {
-    for (const ref of ["--ref-head", "--ref-branch", "--ref-remote", "--ref-tag"])
-      expect(ratio(at("--ref-text-on"), at(ref)), `label on ${ref}`).toBeGreaterThanOrEqual(4.5);
+    // Labels are filled with their lane's colour, laid over the graph's background.
+    for (let i = 0; i < 10; i++)
+      for (const amount of [CHIP_FILL, HEAD_FILL]) {
+        const fill = mix(at(`--lane-${i}`), at("--graph-bg"), amount);
+        expect(ratio(inkOn(fill), fill), `label on lane ${i} at ${amount}`).toBeGreaterThanOrEqual(4.5);
+      }
+  });
+
+  it("keeps the graph's own text readable", () => {
+    for (const text of ["--text", "--text-dim", "--text-faint"]) expect(ratio(at(text), at("--graph-bg")), text).toBeGreaterThanOrEqual(4.5);
   });
 
   // WCAG 1.4.11: what you need to see to use the graph (lines, nodes, borders of controls) needs 3:1.
   it("keeps the graph's lanes visible", () => {
-    for (let i = 0; i < 10; i++) expect(ratio(at(`--lane-${i}`), at("--surface-1")), `lane ${i}`).toBeGreaterThanOrEqual(3);
+    for (let i = 0; i < 10; i++) expect(ratio(at(`--lane-${i}`), at("--graph-bg")), `lane ${i}`).toBeGreaterThanOrEqual(3);
   });
 
   it("keeps the text on a selected graph row readable", () => {

@@ -185,7 +185,7 @@ changes. `Esc` or *Exit Settings* goes back to where you were.
   the large-file warning.
 - **Profiles** and **Integrations**: who you commit as and which hosts you are signed in to, with a shortcut to
   manage them.
-- **UI Customization**: language, theme (dark, light or follow the system), colours (Slate or Indigo, each with a
+- **UI Customization**: language, theme (dark, light or follow the system), colours (Midnight, Slate or Indigo, each with a
   dark and a light version), zoom, toolbar labels, date format, which graph columns show, the ghost branch on
   hover, the coloured row bands, and profile pictures.
 - **Keyboard shortcuts**: every shortcut that can move, with a recorder (see below).

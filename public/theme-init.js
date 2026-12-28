@@ -7,8 +7,9 @@
     var theme = pref === "light" || pref === "dark" ? pref : dark ? "dark" : "light";
     document.documentElement.dataset.theme = theme;
     var palette = localStorage.getItem("perseus.palette");
-    document.documentElement.dataset.palette = palette === "indigo" || palette === "midnight" ? palette : "slate";
+    document.documentElement.dataset.palette = palette === "indigo" || palette === "slate" ? palette : "midnight";
   } catch (e) {
     document.documentElement.dataset.theme = "dark";
+    document.documentElement.dataset.palette = "midnight";
   }
 })();

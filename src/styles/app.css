@@ -458,7 +458,9 @@ mark {
   padding: 2px 6px 12px;
 }
 .side-section + .side-section {
-  margin-top: 6px;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
 }
 .side-head {
   display: flex;
@@ -486,11 +488,9 @@ mark {
 }
 .side-count {
   margin-left: auto;
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-3);
-  color: var(--text-dim);
-  font-size: 11px;
+  padding: 0 4px;
+  color: var(--accent);
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -567,7 +567,7 @@ mark {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--surface-1);
+  background: var(--graph-bg);
 }
 .graph-header {
   position: relative;
@@ -575,11 +575,12 @@ mark {
   display: flex;
   height: 30px;
   border-bottom: 1px solid var(--border);
-  background: var(--surface-1);
+  background: var(--graph-bg);
   color: var(--text-faint);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
 }
 .gh-label {
@@ -1760,7 +1761,8 @@ mark {
   padding-right: 4px;
 }
 .split-btn > .split-arrow {
-  align-self: center;
+  align-self: flex-end;
+  margin-bottom: 2px;
   width: 14px;
   height: 22px;
   margin-left: -2px;

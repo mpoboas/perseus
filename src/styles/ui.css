@@ -62,10 +62,10 @@
   opacity: 0.45;
   cursor: default;
 }
-/* Toolbar button: no frame, icon above a small label. */
+/* Toolbar button: no frame, a small label above the icon. */
 .btn-tool {
   position: relative;
-  flex-direction: column;
+  flex-direction: column-reverse;
   gap: 3px;
   height: 46px;
   min-width: 50px;
@@ -90,8 +90,8 @@
 }
 .btn-tool .count-pill {
   position: absolute;
-  top: 1px;
-  right: 2px;
+  bottom: 14px;
+  left: calc(50% + 5px);
   min-width: 14px;
   height: 14px;
   margin: 0;

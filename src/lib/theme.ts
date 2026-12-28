@@ -6,9 +6,9 @@ export type ResolvedTheme = "light" | "dark";
 /** The colour set: each has a dark and a light variant, chosen by the theme preference. */
 export type Palette = "slate" | "indigo" | "midnight";
 export const PALETTES: { id: Palette; label: string }[] = [
+  { id: "midnight", label: "Midnight" },
   { id: "slate", label: "Slate" },
   { id: "indigo", label: "Indigo" },
-  { id: "midnight", label: "Midnight" },
 ];
 
 const KEY = "perseus.theme";
@@ -31,9 +31,9 @@ export function resolveTheme(pref: ThemePref): ResolvedTheme {
 export function getPalette(): Palette {
   try {
     const v = localStorage.getItem(PALETTE_KEY);
-    return v === "indigo" || v === "midnight" ? v : "slate";
+    return v === "indigo" || v === "slate" ? v : "midnight";
   } catch {
-    return "slate";
+    return "midnight";
   }
 }
 
@@ -45,7 +45,7 @@ let currentPalette = getPalette();
 export function applyPalette(palette: Palette) {
   currentPalette = palette;
   try {
-    if (palette === "slate") localStorage.removeItem(PALETTE_KEY);
+    if (palette === "midnight") localStorage.removeItem(PALETTE_KEY);
     else localStorage.setItem(PALETTE_KEY, palette);
   } catch {
     /* ignore */
