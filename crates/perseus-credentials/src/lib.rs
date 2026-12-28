@@ -11,4 +11,6 @@ pub mod refresh;
 mod store;
 pub mod validate;
 
-pub use store::{Credential, KeyringStore, MemoryStore, OAuthState, SecretStore, StoreError};
+pub use store::{
+    CachedStore, Credential, KeyringStore, MemoryStore, OAuthState, SecretStore, StoreError,
+};

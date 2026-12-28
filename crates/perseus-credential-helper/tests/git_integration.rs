@@ -85,6 +85,10 @@ impl AuthServer {
 /// Runs `git ls-remote` against the server the way Perseus does: helpers reset,
 /// ours installed, profile passed through the environment, prompts disabled.
 fn ls_remote(port: u16, profile: &str) -> std::process::Output {
+    ls_remote_with(port, profile, Vec::new())
+}
+
+fn ls_remote_with(port: u16, profile: &str, env: Vec<(String, String)>) -> std::process::Output {
     let helper = HELPER.replace('\\', "/");
     Command::new("git")
         .args([
@@ -96,6 +100,7 @@ fn ls_remote(port: u16, profile: &str) -> std::process::Output {
             &format!("http://127.0.0.1:{port}/repo.git"),
         ])
         .env("PERSEUS_PROFILE", profile)
+        .envs(env)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env(
@@ -111,6 +116,27 @@ impl Drop for Cleanup {
     fn drop(&mut self) {
         let _ = KeyringStore.delete(&self.0, &self.1);
     }
+}
+
+/// With the app running, git gets the token from it and the keychain is never opened (which is why
+/// this test needs none, and why macOS has nothing to ask about).
+#[test]
+fn git_gets_the_token_from_the_running_app() {
+    let profile = format!("{:032x}", 7);
+    let server = AuthServer::start();
+    let question = format!("{profile}\n127.0.0.1:{}", server.port);
+    let app = perseus_askpass::Server::start(Arc::new(move |q: &str, _| {
+        (q == question).then(|| r#"{"username":"ada","token":"from-the-app"}"#.to_string())
+    }))
+    .unwrap();
+
+    ls_remote_with(server.port, &profile, app.credentials_env());
+    // The app has nothing for another profile: git must not send any credential.
+    let denied = ls_remote_with(server.port, &format!("{:032x}", 8), app.credentials_env());
+    assert!(!denied.status.success());
+
+    let expected = format!("Basic {}", base64(b"ada:from-the-app"));
+    assert_eq!(server.finish(), vec![expected]);
 }
 
 #[test]

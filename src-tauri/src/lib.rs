@@ -11,7 +11,7 @@ mod watcher;
 
 use std::sync::Arc;
 
-use perseus_credentials::KeyringStore;
+use perseus_credentials::{CachedStore, KeyringStore};
 use serde::Serialize;
 use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -142,21 +142,32 @@ pub fn run() {
         .setup(|app| {
             // Git and ssh ask their questions through this window.
             let broker = Arc::new(askpass::Broker::default());
+            let mut env = Vec::new();
+            // Git's credential helper asks this process for tokens, so that only one program ever
+            // opens the keychain. The profiles are loaded a little further down.
+            let known: Arc<std::sync::OnceLock<ProfileStore>> = Arc::default();
+            let profiles = Arc::clone(&known);
+            match perseus_askpass::Server::start(Arc::new(move |question, _| {
+                profiles.get()?.answer_helper(question)
+            })) {
+                Ok(server) => env.extend(server.credentials_env()),
+                Err(e) => eprintln!("perseus: git will read the keychain itself: {e}"),
+            }
             if let Some(program) = askpass::program_path() {
                 let handler_broker = Arc::clone(&broker);
                 match perseus_askpass::Server::start(Arc::new(move |prompt, kind| {
                     handler_broker.ask(prompt, kind)
                 })) {
                     Ok(server) => {
-                        let mut env = server.env(&program.to_string_lossy());
+                        env.extend(server.env(&program.to_string_lossy()));
                         // Git Credential Manager would open its own window; questions should
                         // come through Perseus. It still supplies credentials it has stored.
                         env.push(("GCM_INTERACTIVE".into(), "never".into()));
-                        git::cli::set_global_env(env);
                     }
                     Err(e) => eprintln!("perseus: prompts from git will not work: {e}"),
                 }
             }
+            git::cli::set_global_env(env);
             app.manage(broker);
             // Profile metadata lives in the app data dir; tokens stay in the OS keychain.
             // `PERSEUS_DATA_DIR` redirects it (end-to-end tests use a throwaway directory).
@@ -166,10 +177,12 @@ pub fn run() {
             };
             crashlog::install(&data_dir);
             app.manage(DataDir(data_dir.clone()));
-            app.manage(ProfileStore::load(
+            let profiles = ProfileStore::load(
                 data_dir.join("profiles.json"),
-                Arc::new(KeyringStore),
-            ));
+                Arc::new(CachedStore::new(KeyringStore)),
+            );
+            let _ = known.set(profiles.clone());
+            app.manage(profiles);
             app.manage(RecentStore::load(data_dir.join("recents.json")));
             app.manage(Folders::new(data_dir.join("last-folder.txt")));
 

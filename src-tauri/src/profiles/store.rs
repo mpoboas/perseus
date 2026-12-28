@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use perseus_credentials::refresh::Fresh;
 use perseus_credentials::{Credential, SecretStore, validate};
 use serde::{Deserialize, Serialize};
 
@@ -55,6 +56,8 @@ pub struct ProfilesSnapshot {
     pub active: Option<String>,
     /// False when the credential helper binary is missing next to the app.
     pub helper_available: bool,
+    /// The address in the user's own Git configuration, for their picture when no profile is active.
+    pub git_email: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -163,23 +166,48 @@ impl ProfileStore {
     /// The active profile's access token for `host`, renewed first when it has expired. Used by
     /// the hosting integrations; the token never leaves the backend.
     pub fn fresh_token(&self, host: &str) -> Result<Option<String>> {
-        let Some(profile) = self.active() else {
-            return Ok(None);
-        };
+        match self.active() {
+            Some(profile) => Ok(self.fresh(&profile.id, host)?.credential.map(|c| c.token)),
+            None => Ok(None),
+        }
+    }
+
+    /// One profile's credential for `host`, renewed first when it has expired.
+    pub fn fresh(&self, profile: &str, host: &str) -> Result<Fresh> {
         let http = perseus_credentials::http::UreqHttp::new();
         let refresher = perseus_credentials::refresh::Refresher {
             http: &http,
             lock_dir: perseus_credentials::refresh::default_lock_dir(),
             now: perseus_credentials::oauth::now_unix(),
         };
-        let fresh = perseus_credentials::refresh::fresh_credential(
-            &*self.secrets,
-            &refresher,
-            &profile.id,
-            host,
+        perseus_credentials::refresh::fresh_credential(&*self.secrets, &refresher, profile, host)
+            .map_err(AppError::profile)
+    }
+
+    /// Answers the credential helper's question (`profile\nhost`) with JSON, or `None` when there is
+    /// nothing to give. Only a token the profile is listed as having is looked up.
+    pub fn answer_helper(&self, question: &str) -> Option<String> {
+        let (profile, host) = question.split_once('\n')?;
+        let host = validate::host(host)?;
+        let known = self.snapshot().ok()?.profiles;
+        known
+            .iter()
+            .find(|p| p.id == profile)?
+            .credentials
+            .iter()
+            .find(|c| c.host == host)?;
+        let (credential, warning) = match self.fresh(profile, &host) {
+            Ok(f) => (f.credential, f.warning),
+            Err(e) => (None, Some(e.to_string())),
+        };
+        Some(
+            serde_json::json!({
+                "username": credential.as_ref().map(|c| &c.username),
+                "token": credential.as_ref().map(|c| &c.token),
+                "warning": warning,
+            })
+            .to_string(),
         )
-        .map_err(AppError::profile)?;
-        Ok(fresh.credential.map(|c| c.token))
     }
 
     pub fn snapshot(&self) -> Result<ProfilesSnapshot> {
@@ -188,6 +216,7 @@ impl ProfileStore {
             profiles: s.profiles.clone(),
             active: s.active.clone(),
             helper_available: helper_path().is_some(),
+            git_email: None,
         })
     }
 
@@ -418,6 +447,33 @@ mod tests {
         store.remove_credential(&p.id, "github.com").unwrap();
         assert!(f.secrets.get(&p.id, "github.com").unwrap().is_none());
         assert!(store.snapshot().unwrap().profiles[0].credentials.is_empty());
+    }
+
+    #[test]
+    fn the_helper_gets_only_tokens_the_profile_has() {
+        let f = Fixture::new();
+        let store = f.store();
+        let a = store.save(input("A")).unwrap();
+        let b = store.save(input("B")).unwrap();
+        store
+            .set_credential(&a.id, "github.com", "ada", "token-a")
+            .unwrap();
+        let answer = store
+            .answer_helper(&format!("{}\ngithub.com", a.id))
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!(
+            (v["username"].as_str(), v["token"].as_str()),
+            (Some("ada"), Some("token-a"))
+        );
+        for q in [
+            format!("{}\ngithub.com", b.id),
+            format!("{}\ngitlab.com", a.id),
+            format!("{}\nbad host", a.id),
+            a.id.clone(),
+        ] {
+            assert_eq!(store.answer_helper(&q), None, "{q}");
+        }
     }
 
     #[test]

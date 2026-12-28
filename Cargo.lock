@@ -4440,7 +4440,9 @@ dependencies = [
 name = "perseus-credential-helper"
 version = "0.2.0"
 dependencies = [
+ "perseus-askpass",
  "perseus-credentials",
+ "serde_json",
 ]
 
 [[package]]
