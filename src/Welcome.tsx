@@ -1,4 +1,4 @@
-import { Download, FolderOpen, FolderPlus, FolderX, GitBranch, Pencil, Search, Star, X } from "lucide-react";
+import { Download, FolderOpen, FolderPlus, FolderX, GitBranch, LogIn, Pencil, Search, Star, X } from "lucide-react";
 import type { RecentRepo } from "./ipc";
 import { relativeTime } from "./lib/format";
 import { repoLabel, splitRecents } from "./lib/repos";
@@ -17,6 +17,8 @@ interface Props {
   onPalette: () => void;
   onClone: () => void;
   onInit: () => void;
+  /** Null when the active profile is signed in to GitHub already. */
+  onSignIn: (() => void) | null;
 }
 
 /**
@@ -38,6 +40,7 @@ export function Welcome({
   onPalette,
   onClone,
   onInit,
+  onSignIn,
 }: Props) {
   const t = useT();
   const keys = useBindings();
@@ -97,6 +100,11 @@ export function Welcome({
             <Button variant="ghost" icon={FolderPlus} disabled={busy} onClick={onInit}>
               {t("welcome.create")}
             </Button>
+            {onSignIn && (
+              <Button variant="ghost" icon={LogIn} disabled={busy} onClick={onSignIn}>
+                {t("signin.with")}
+              </Button>
+            )}
           </div>
         </div>
 

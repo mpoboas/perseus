@@ -27,6 +27,8 @@ interface Props {
   activeDiff: DiffTarget | null;
   /** The active profile's identity, or null to use git's own configuration. */
   identity: { name: string; email: string } | null;
+  /** The address in git's own configuration, for the picture when there is no active profile. */
+  gitEmail: string | null;
   onOpenDiff: (t: DiffTarget) => void;
   onStage: (paths: string[]) => void;
   onUnstage: (paths: string[]) => void;
@@ -79,6 +81,7 @@ export function ChangesPanel({
   busy,
   activeDiff,
   identity,
+  gitEmail,
   onOpenDiff,
   onStage,
   onUnstage,
@@ -396,7 +399,7 @@ export function ChangesPanel({
         }}
       >
         <div className="identity" title="Change the active profile from the toolbar">
-          {identity ? <Avatar name={identity.name} email={identity.email} size={20} /> : <Avatar name="Git" size={20} />}
+          {identity ? <Avatar name={identity.name} email={identity.email} size={20} /> : <Avatar name="Git" email={gitEmail ?? undefined} size={20} />}
           <span>
             Committing as <strong>{identity ? identity.name : "your Git default identity"}</strong>
             {identity && <span className="muted"> &lt;{identity.email}&gt;</span>}

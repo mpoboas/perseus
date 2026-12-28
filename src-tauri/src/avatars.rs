@@ -3,10 +3,10 @@
 //! Where a picture can come from, in the order Perseus tries them:
 //!
 //! 1. a `…@users.noreply.github.com` address names the account (`ID+login@` or `login@`);
-//! 2. the active profile's own address, when that profile is signed in to GitHub, uses the
-//!    signed-in account's picture;
-//! 3. for a GitHub repository, GitHub's own commit record: the account GitHub has linked to the
-//!    commit, which works even when the author's address is private;
+//! 2. the address of a profile that is signed in to GitHub uses that account's picture;
+//! 3. for a GitHub repository, GitHub's own commit records: the account GitHub has linked to the
+//!    address, which works even when it is private. One request covers the recent authors, so a
+//!    commit that was never pushed does not leave its author without a picture;
 //! 4. only when the user turned it on, Gravatar. That sends a hash of the address to a third party,
 //!    which is why it is off by default.
 //!
@@ -15,8 +15,9 @@
 //! URL, so the content-security policy does not need to allow any remote image source.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 use tauri::State;
@@ -27,6 +28,7 @@ use crate::hosting::{Kind, RepoRef};
 use crate::ipc::channels::AppState;
 use crate::ipc::commands::blocking;
 use crate::ipc::hosting_commands::repo_ref;
+use crate::ipc::signing_commands::DataDir;
 use crate::profiles::ProfileStore;
 
 const MAX_BYTES: u64 = 256 * 1024;
@@ -135,28 +137,22 @@ fn download(url: &str) -> Option<String> {
     Some(format!("data:{kind};base64,{}", base64(&bytes)))
 }
 
-/// The signed-in account's picture, looked up with the active profile's token.
+/// The signed-in account's picture, when some profile has this address and is signed in to GitHub.
 fn own_picture(profiles: &ProfileStore, email: &str) -> Option<String> {
-    let profile = profiles.active()?;
-    if !profile.user_email.trim().eq_ignore_ascii_case(email.trim()) {
+    let known = profiles.snapshot().ok()?.profiles;
+    let owner = known.iter().find(|p| {
+        p.user_email.trim().eq_ignore_ascii_case(email)
+            && p.credentials.iter().any(|c| c.host == "github.com")
+    })?;
+    let token = profiles
+        .fresh(&owner.id, "github.com")
+        .ok()?
+        .credential?
+        .token;
+    let Answer::Json(json) = api_get("https://api.github.com/user", Some(&token)) else {
         return None;
-    }
-    let token = profiles.fresh_token("github.com").ok().flatten()?;
-    let mut resp = agent()
-        .get("https://api.github.com/user")
-        .header("Accept", "application/vnd.github+json")
-        .header("Authorization", format!("Bearer {token}"))
-        .call()
-        .ok()?;
-    let body = resp
-        .body_mut()
-        .with_config()
-        .limit(1024 * 1024)
-        .read_to_string()
-        .ok()?;
-    let json: serde_json::Value = serde_json::from_str(&body).ok()?;
-    let url = json.get("avatar_url")?.as_str()?;
-    download(&checked_avatar_url(url)?)
+    };
+    download(&checked_avatar_url(json.get("avatar_url")?.as_str()?)?)
 }
 
 /// How a lookup ended: with a picture, with "this person has none", or with a failure that may
@@ -197,47 +193,130 @@ fn plain_repo_path(path: &str) -> Option<(&str, &str)> {
     (ok(owner) && ok(repo)).then_some((owner, repo))
 }
 
-/// The picture of the GitHub account linked to a commit, from GitHub's commit record.
-fn commit_picture(token: Option<&str>, repo: &RepoRef, sha: &str) -> Lookup {
-    let Some((owner, name)) = plain_repo_path(&repo.path) else {
-        return Lookup::NoPicture;
-    };
-    if sha.len() != 40 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Lookup::NoPicture;
-    }
-    let url = format!("https://api.github.com/repos/{owner}/{name}/commits/{sha}");
+enum Answer {
+    Json(serde_json::Value),
+    /// GitHub does not know the thing asked about (an unpushed commit, a private repository).
+    Unknown,
+    /// Offline, rate limited or broken: worth asking again later.
+    Failed,
+}
+
+fn api_get(url: &str, token: Option<&str>) -> Answer {
     let mut req = api_agent()
-        .get(&url)
+        .get(url)
         .header("Accept", "application/vnd.github+json");
     if let Some(t) = token {
         req = req.header("Authorization", format!("Bearer {t}"));
     }
     let Ok(mut resp) = req.call() else {
-        return Lookup::Retry;
+        return Answer::Failed;
     };
     match resp.status().as_u16() {
         200 => {}
-        404 | 422 => return Lookup::NoPicture,
-        _ => return Lookup::Retry,
+        404 | 409 | 422 => return Answer::Unknown,
+        _ => return Answer::Failed,
     }
-    let Ok(body) = resp
-        .body_mut()
+    resp.body_mut()
         .with_config()
-        .limit(2 * 1024 * 1024)
+        .limit(4 * 1024 * 1024)
         .read_to_string()
-    else {
-        return Lookup::Retry;
-    };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) else {
-        return Lookup::Retry;
-    };
-    let Some(avatar) = json.pointer("/author/avatar_url").and_then(|v| v.as_str()) else {
+        .ok()
+        .and_then(|b| serde_json::from_str(&b).ok())
+        .map_or(Answer::Failed, Answer::Json)
+}
+
+/// Every author and committer in GitHub's commit records with the picture of the account GitHub
+/// linked to them, by lower-case address.
+fn people(json: &serde_json::Value) -> HashMap<String, String> {
+    let one = std::slice::from_ref(json);
+    let commits = json.as_array().map_or(one, Vec::as_slice);
+    let mut out = HashMap::new();
+    for commit in commits {
+        for role in ["author", "committer"] {
+            let email = commit.pointer(&format!("/commit/{role}/email"));
+            let picture = commit.pointer(&format!("/{role}/avatar_url"));
+            if let (Some(email), Some(url)) = (
+                email.and_then(|v| v.as_str()),
+                picture
+                    .and_then(|v| v.as_str())
+                    .and_then(checked_avatar_url),
+            ) {
+                out.entry(email.trim().to_ascii_lowercase()).or_insert(url);
+            }
+        }
+    }
+    out
+}
+
+fn percent_encode(text: &str) -> String {
+    url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
+}
+
+/// How long the list of a repository's recent authors is reused before it is asked for again.
+const PEOPLE_TTL: Duration = Duration::from_secs(15 * 60);
+
+type People = HashMap<String, (Instant, HashMap<String, String>)>;
+
+/// The repository's recent authors, fetched in one request the first time anybody is asked about.
+/// The lock is held meanwhile, so that the first screenful of commits does not send several.
+fn recent_people(token: Option<&str>, owner: &str, name: &str) -> HashMap<String, String> {
+    static PEOPLE: OnceLock<Mutex<People>> = OnceLock::new();
+    let mut known = PEOPLE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let key = format!("{owner}/{name}|{}", token.is_some());
+    if let Some((at, p)) = known.get(&key)
+        && at.elapsed() < PEOPLE_TTL
+    {
+        return p.clone();
+    }
+    let url = format!("https://api.github.com/repos/{owner}/{name}/commits?per_page=100");
+    match api_get(&url, token) {
+        Answer::Json(json) => {
+            let p = people(&json);
+            known.insert(key, (Instant::now(), p.clone()));
+            p
+        }
+        Answer::Unknown => {
+            known.insert(key, (Instant::now(), HashMap::new()));
+            HashMap::new()
+        }
+        Answer::Failed => HashMap::new(),
+    }
+}
+
+/// The picture of the GitHub account behind an address, from the repository's commit records: the
+/// recent commits, then any commit with that address, then the very commit on screen (which may be
+/// on a branch the first two do not cover).
+fn repo_picture(token: Option<&str>, repo: &RepoRef, email: &str, sha: Option<&str>) -> Lookup {
+    let Some((owner, name)) = plain_repo_path(&repo.path) else {
         return Lookup::NoPicture;
     };
-    match checked_avatar_url(avatar).and_then(|u| download(&u)) {
-        Some(data) => Lookup::Found(data),
-        None => Lookup::NoPicture,
+    let fetch = |url: &str| download(url).map_or(Lookup::Retry, Lookup::Found);
+    if let Some(url) = recent_people(token, owner, name).get(email) {
+        return fetch(url);
     }
+    let base = format!("https://api.github.com/repos/{owner}/{name}/commits");
+    let mut asks = vec![format!(
+        "{base}?per_page=1&author={}",
+        percent_encode(email)
+    )];
+    if let Some(sha) = sha.filter(|s| s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit())) {
+        asks.push(format!("{base}/{sha}"));
+    }
+    for url in asks {
+        match api_get(&url, token) {
+            Answer::Json(json) => {
+                if let Some(url) = people(&json).get(email) {
+                    return fetch(url);
+                }
+            }
+            Answer::Unknown => {}
+            Answer::Failed => return Lookup::Retry,
+        }
+    }
+    Lookup::NoPicture
 }
 
 /// Only GitHub's own picture host, whatever a response says, plus a size.
@@ -256,72 +335,137 @@ fn gravatar_url(email: &str) -> String {
     format!("https://www.gravatar.com/avatar/{hex}?s=64&d=404")
 }
 
-type Cache = Mutex<HashMap<String, Option<String>>>;
+type Cache = Mutex<HashMap<String, String>>;
 
 fn cache() -> &'static Cache {
     static CACHE: OnceLock<Cache> = OnceLock::new();
     CACHE.get_or_init(Default::default)
 }
 
-/// A `data:` URL with the author's picture, or `None` when there is none to show. Answers are
-/// remembered for the life of the app (failures that may pass are not).
+/// Pictures on disk are used without asking for this long, and as a stand-in when offline after it.
+const DISK_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
+
+/// Pictures found earlier, one file each, named by a hash so that no address is written to disk.
+struct Disk(PathBuf);
+
+impl Disk {
+    fn file(&self, key: &str) -> PathBuf {
+        let digest = Sha256::digest(key.as_bytes());
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        self.0.join(hex)
+    }
+
+    /// The picture and whether it is still fresh.
+    fn get(&self, key: &str) -> Option<(String, bool)> {
+        let path = self.file(key);
+        let data = std::fs::read_to_string(&path).ok()?;
+        if !data.starts_with("data:image/") {
+            return None;
+        }
+        let age = std::fs::metadata(&path)
+            .ok()?
+            .modified()
+            .ok()?
+            .elapsed()
+            .unwrap_or_default();
+        Some((data, age < DISK_TTL))
+    }
+
+    fn put(&self, key: &str, data: &str) {
+        let _ = std::fs::create_dir_all(&self.0);
+        let _ = std::fs::write(self.file(key), data);
+    }
+}
+
+/// Serves `key` from memory or disk, or runs `find` and remembers what it found. Only pictures are
+/// remembered: somebody without one may have one after the next push or sign-in.
+fn remembered(disk: &Disk, key: &str, find: impl FnOnce() -> Option<String>) -> Option<String> {
+    if let Some(hit) = cache().lock().ok().and_then(|c| c.get(key).cloned()) {
+        return Some(hit);
+    }
+    let stored = disk.get(key);
+    let found = match stored {
+        Some((data, true)) => Some(data),
+        stale => match find() {
+            Some(data) => {
+                disk.put(key, &data);
+                Some(data)
+            }
+            None => stale.map(|(data, _)| data),
+        },
+    }?;
+    if let Ok(mut c) = cache().lock() {
+        c.insert(key.to_string(), found.clone());
+    }
+    Some(found)
+}
+
+#[derive(serde::Serialize)]
+pub struct Picture {
+    /// A `data:` URL, or `None` when there is none to show.
+    url: Option<String>,
+    /// The lookup failed in a way that may pass (offline, rate limit).
+    retry: bool,
+}
+
+/// The author's picture. Works without a repository or commit too (the user's own picture beside
+/// the profile), just with fewer places to look.
 #[tauri::command]
 pub async fn author_avatar(
     state: State<'_, AppState>,
     profiles: State<'_, ProfileStore>,
-    repo_id: RepoId,
+    data_dir: State<'_, DataDir>,
+    repo_id: Option<RepoId>,
     email: String,
-    sha: String,
+    sha: Option<String>,
     gravatar: bool,
-) -> Result<Option<String>> {
-    let email_key = email.trim().to_ascii_lowercase();
-    if email_key.is_empty() || email_key.len() > 254 {
-        return Ok(None);
+) -> Result<Picture> {
+    let email = email.trim().to_ascii_lowercase();
+    if email.is_empty() || email.len() > 254 {
+        return Ok(Picture {
+            url: None,
+            retry: false,
+        });
     }
-    let key = format!("{email_key}|{gravatar}");
-    if let Some(hit) = cache().lock().ok().and_then(|c| c.get(&key).cloned()) {
-        return Ok(hit);
-    }
-    let git = state.repos.git(repo_id)?;
+    let git = repo_id.map(|id| state.repos.git(id)).transpose()?;
     let profiles = profiles.inner().clone();
-    let lookup_email = email_key.clone();
-    let (found, remember) = blocking(move || {
-        if let Some(source) = source_for(&lookup_email) {
-            return Ok(match download(&url_for(&source)) {
-                Some(d) => (Some(d), true),
-                None => (None, false),
-            });
-        }
-        if let Some(d) = own_picture(&profiles, &lookup_email) {
-            return Ok((Some(d), true));
-        }
-        let mut remember = true;
-        if let Some(repo) =
-            repo_ref(&git)?.filter(|r| r.kind == Kind::GitHub && r.host == "github.com")
-        {
-            let token = profiles.fresh_token("github.com").ok().flatten();
-            match commit_picture(token.as_deref(), &repo, &sha) {
-                Lookup::Found(d) => return Ok((Some(d), true)),
-                Lookup::NoPicture => {}
-                Lookup::Retry => remember = false,
+    let disk = Disk(data_dir.0.join("avatars"));
+    blocking(move || {
+        let mut retry = false;
+        let url = remembered(&disk, &format!("{email}|{gravatar}"), || {
+            if let Some(source) = source_for(&email) {
+                let found = download(&url_for(&source));
+                retry = found.is_none();
+                return found;
             }
-        }
-        if gravatar && let Some(d) = download(&gravatar_url(&lookup_email)) {
-            return Ok((Some(d), true));
-        }
-        Ok((None, remember))
+            if let Some(d) = own_picture(&profiles, &email) {
+                return Some(d);
+            }
+            let repo = git.as_ref().and_then(|g| repo_ref(g).ok().flatten());
+            if let Some(repo) = repo.filter(|r| r.kind == Kind::GitHub && r.host == "github.com") {
+                let token = profiles.fresh_token("github.com").ok().flatten();
+                match repo_picture(token.as_deref(), &repo, &email, sha.as_deref()) {
+                    Lookup::Found(d) => return Some(d),
+                    Lookup::NoPicture => {}
+                    Lookup::Retry => retry = true,
+                }
+            }
+            gravatar.then(|| download(&gravatar_url(&email))).flatten()
+        });
+        Ok(Picture { url, retry })
     })
-    .await?;
-    if remember && let Ok(mut c) = cache().lock() {
-        c.insert(key, found.clone());
-    }
-    Ok(found)
+    .await
 }
 
 /// The picture of the account that owns the repository's GitHub remote (what GitKraken shows
 /// beside a branch that exists on the remote).
 #[tauri::command]
-pub async fn remote_avatar(state: State<'_, AppState>, repo_id: RepoId) -> Result<Option<String>> {
+pub async fn remote_avatar(
+    state: State<'_, AppState>,
+    data_dir: State<'_, DataDir>,
+    repo_id: RepoId,
+) -> Result<Option<String>> {
+    let disk = Disk(data_dir.0.join("avatars"));
     let git = state.repos.git(repo_id)?;
     blocking(move || {
         let Some(repo) =
@@ -336,16 +480,9 @@ pub async fn remote_avatar(state: State<'_, AppState>, repo_id: RepoId) -> Resul
             return Ok(None);
         }
         let key = format!("owner:{}", owner.to_ascii_lowercase());
-        if let Some(hit) = cache().lock().ok().and_then(|c| c.get(&key).cloned()) {
-            return Ok(hit);
-        }
-        let found = download(&format!("https://github.com/{owner}.png?size=64"));
-        if found.is_some()
-            && let Ok(mut c) = cache().lock()
-        {
-            c.insert(key, found.clone());
-        }
-        Ok(found)
+        Ok(remembered(&disk, &key, || {
+            download(&format!("https://github.com/{owner}.png?size=64"))
+        }))
     })
     .await
 }
@@ -408,6 +545,48 @@ mod tests {
         ] {
             assert_eq!(checked_avatar_url(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn one_answer_names_every_linked_author() {
+        let list = serde_json::json!([
+            {"commit": {"author": {"email": "Ada@Example.com"}, "committer": {"email": "noreply@github.com"}},
+             "author": {"avatar_url": "https://avatars.githubusercontent.com/u/1?v=4"}, "committer": null},
+            {"commit": {"author": {"email": "bob@example.com"}},
+             "author": {"avatar_url": "https://evil.example/u/2"}},
+            {"commit": {"author": {"email": "unlinked@example.com"}}, "author": null},
+        ]);
+        let p = people(&list);
+        assert_eq!(p.len(), 1);
+        assert!(p["ada@example.com"].starts_with("https://avatars.githubusercontent.com/u/1"));
+        // A single commit record reads the same way.
+        assert_eq!(people(&list[0]).len(), 1);
+        assert!(people(&serde_json::json!({"message": "x"})).is_empty());
+        assert_eq!(percent_encode("a+b@x.com&c=d"), "a%2Bb%40x.com%26c%3Dd");
+    }
+
+    #[test]
+    fn pictures_survive_a_restart_and_misses_are_not_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let disk = Disk(dir.path().join("avatars"));
+        let key = "restart@example.com|false";
+        assert_eq!(remembered(&disk, key, || None), None);
+        let png = "data:image/png;base64,AA==".to_string();
+        assert_eq!(
+            remembered(&disk, key, || Some(png.clone())),
+            Some(png.clone())
+        );
+        cache().lock().unwrap().remove(key); // as after a restart
+        assert_eq!(
+            remembered(&disk, key, || panic!("asked again")),
+            Some(png.clone())
+        );
+        let name = disk.file(key);
+        assert!(!name.to_string_lossy().contains("restart"));
+        // Something else in the file is not handed to the page.
+        cache().lock().unwrap().remove(key);
+        std::fs::write(name, "<script>").unwrap();
+        assert_eq!(remembered(&disk, key, || None), None);
     }
 
     #[test]

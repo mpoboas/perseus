@@ -2,6 +2,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::error::{AppError, Result};
+use crate::git::cli::Git;
 use crate::ipc::commands::blocking;
 use crate::profiles::{Profile, ProfileInput, ProfileStore, ProfilesSnapshot};
 
@@ -9,9 +10,30 @@ use crate::profiles::{Profile, ProfileInput, ProfileStore, ProfilesSnapshot};
 // non-secret metadata (host, username) comes back. Commands that touch the keychain
 // run on a blocking thread because the OS may stop to ask the user to unlock it.
 
+/// The identity git already uses on this computer. A profile made by signing in keeps it, so that
+/// signing in never changes who the user's commits are from.
+pub fn global_identity() -> (Option<String>, Option<String>) {
+    let git = Git::new(std::env::home_dir().unwrap_or_default());
+    let get = |key: &str| {
+        git.output(["config", "--global", "--get", key])
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o).trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    (get("user.name"), get("user.email"))
+}
+
 #[tauri::command]
-pub fn list_profiles(profiles: State<'_, ProfileStore>) -> Result<ProfilesSnapshot> {
-    profiles.snapshot()
+pub async fn list_profiles(profiles: State<'_, ProfileStore>) -> Result<ProfilesSnapshot> {
+    let store = profiles.inner().clone();
+    blocking(move || {
+        let mut snapshot = store.snapshot()?;
+        if snapshot.active.is_none() {
+            snapshot.git_email = global_identity().1;
+        }
+        Ok(snapshot)
+    })
+    .await
 }
 
 #[tauri::command]

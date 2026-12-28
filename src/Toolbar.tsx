@@ -16,6 +16,7 @@ import {
   FolderOpen,
   GitBranch,
   Monitor,
+  LogIn,
   Moon,
   PanelLeft,
   RefreshCw,
@@ -85,6 +86,8 @@ interface Props {
   onPalette: () => void;
   onCancelLoad: () => void;
   onProfiles: () => void;
+  /** Signs in to GitHub straight away; null when the active profile already is. */
+  onSignIn: (() => void) | null;
   onSwitchProfile: (id: string | null) => void;
   /** Remember the active profile for this repository. */
   onPinProfile: () => void;
@@ -124,6 +127,7 @@ export function Toolbar(p: Props) {
     ) ?? []),
     { id: "sep", separator: true },
     ...(repo && activeProfile ? ([{ id: "pin", label: t("tb.alwaysUse", { profile: activeProfile.name, repo: repo.name }), icon: Pin }] as MenuItem[]) : []),
+    ...(p.onSignIn ? ([{ id: "signin", label: t("signin.with"), icon: LogIn }] as MenuItem[]) : []),
     { id: "manage", label: t("tb.manageProfiles"), icon: Users },
   ];
 
@@ -417,12 +421,13 @@ export function Toolbar(p: Props) {
           minWidth={260}
           onPick={(id) => {
             if (id === "manage") p.onProfiles();
+            else if (id === "signin") p.onSignIn?.();
             else if (id === "pin") p.onPinProfile();
             else if (id.startsWith("p:")) p.onSwitchProfile(id.slice(2) || null);
           }}
           render={({ open, ...props }) => (
             <button className={open ? "chip-btn open" : "chip-btn"} disabled={busy} aria-label={t("tb.activeProfile")} {...props}>
-              <Avatar name={activeProfile?.user_name ?? "Git"} email={activeProfile?.user_email} size={20} />
+              <Avatar name={activeProfile?.user_name ?? "Git"} email={activeProfile?.user_email ?? p.profiles?.git_email ?? undefined} size={20} />
               <span className="chip-text">{activeProfile ? activeProfile.name : t("tb.systemDefault")}</span>
               <ChevronDown size={13} />
             </button>

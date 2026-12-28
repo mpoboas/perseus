@@ -69,7 +69,7 @@ export function FileHistoryDialog({ repoId, path, initialView = "history", onJum
               {commits.map((c) => (
                 <li key={c.oid}>
                   <button className="history-row" onClick={() => onJump(c.oid)} title="Show this commit in the graph">
-                    <Avatar name={c.author} size={20} />
+                    <Avatar name={c.author} email={c.author_email} sha={c.oid} size={20} />
                     <span className="history-summary">{c.summary}</span>
                     <code>{shortSha(c.oid)}</code>
                     <span className="muted small">{relativeTime(c.time)}</span>

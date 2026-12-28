@@ -86,7 +86,7 @@ export function SearchDialog({ repoId, onJump, onClose }: Props) {
                 {state.hits.map((h) => (
                   <li key={h.oid}>
                     <button type="button" className="history-row" onClick={() => onJump(h.oid)}>
-                      <Avatar name={h.author} size={20} />
+                      <Avatar name={h.author} email={h.author_email} sha={h.oid} size={20} />
                       <span className="history-summary">{h.summary}</span>
                       <span className="muted small">{h.author}</span>
                       <code>{shortSha(h.oid)}</code>

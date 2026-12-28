@@ -1,15 +1,146 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, LogIn } from "lucide-react";
 import {
   type OAuthKind,
   type OAuthPreset,
   type Profile,
   type SignInCode,
+  type SignInRequest,
   oauthCancel,
   oauthPresets,
   oauthSignIn,
 } from "./ipc";
-import { Button, Spinner } from "./ui";
+import { useT } from "./i18n";
+import { Button, Dialog, Spinner } from "./ui";
+
+/** One sign-in at a time: starting, the code to show, cancelling. Leaving the screen stops the polling. */
+function useDeviceFlow(onDone: (profileId: string) => void | Promise<void>, onError: (message: string) => void) {
+  const [flow, setFlow] = useState<{ id: number; host: string; code: SignInCode | null } | null>(null);
+  const active = useRef<number | null>(null);
+  const handlers = useRef({ onDone, onError });
+  handlers.current = { onDone, onError };
+
+  const cancel = useCallback(() => {
+    if (active.current !== null) void oauthCancel(active.current);
+    active.current = null;
+    setFlow(null);
+  }, []);
+
+  const start = useCallback(async (request: SignInRequest) => {
+    const { flowId, done } = oauthSignIn(request, (code) => {
+      if (active.current === flowId) setFlow({ id: flowId, host: request.host, code });
+    });
+    active.current = flowId;
+    setFlow({ id: flowId, host: request.host, code: null });
+    try {
+      const profileId = await done;
+      if (active.current === flowId) await handlers.current.onDone(profileId);
+    } catch (e) {
+      if (active.current === flowId) handlers.current.onError(String(e).replace(/^Error:\s*/, ""));
+    } finally {
+      if (active.current === flowId) {
+        active.current = null;
+        setFlow(null);
+      }
+    }
+  }, []);
+
+  useEffect(() => cancel, [cancel]);
+  return { flow, start, cancel };
+}
+
+/** The code to enter on the provider's page, with what Perseus already did for the user. */
+function FlowProgress({ host, code }: { host: string; code: SignInCode | null }) {
+  const t = useT();
+  const [copied, setCopied] = useState(false);
+  if (!code) {
+    return (
+      <p className="muted">
+        <Spinner size={12} /> {t("signin.contacting", { host })}
+      </p>
+    );
+  }
+  const onClipboard = copied || code.copied;
+  const copy = () =>
+    void navigator.clipboard.writeText(code.user_code).then(
+      () => setCopied(true),
+      () => undefined, // the code is on screen anyway
+    );
+  return (
+    <>
+      <p>{t(code.opened ? (onClipboard ? "signin.paste" : "signin.enter") : "signin.openPage", { host })}</p>
+      <div className="device-code">
+        <code className="selectable">{code.user_code}</code>
+        <Button size="sm" icon={onClipboard ? Check : Copy} onClick={copy}>
+          {t(onClipboard ? "signin.copied" : "signin.copy")}
+        </Button>
+      </div>
+      <p className="muted small selectable">
+        <ExternalLink size={12} /> {code.verification_uri}
+      </p>
+      <p className="muted small">
+        <Spinner size={12} /> {t("signin.waiting")}
+      </p>
+    </>
+  );
+}
+
+interface DialogProps {
+  kind: OAuthKind;
+  /** The profile that gets the account; null makes one from the account. */
+  profileId: string | null;
+  onDone: (profileId: string) => void | Promise<void>;
+  /** "Other ways to sign in": tokens, another host. */
+  onManage: () => void;
+  onClose: () => void;
+}
+
+/** Signing in with one click: the browser opens, the code is on the clipboard, and the profile makes itself. */
+export function SignInDialog({ kind, profileId, onDone, onManage, onClose }: DialogProps) {
+  const t = useT();
+  const label = kind === "github" ? "GitHub" : "GitLab";
+  const host = kind === "github" ? "github.com" : "gitlab.com";
+  const [error, setError] = useState<string | null>(null);
+  const { flow, start } = useDeviceFlow(onDone, setError);
+
+  const begin = useCallback(() => {
+    setError(null);
+    void start({ profile_id: profileId, kind, host });
+  }, [start, profileId, kind, host]);
+  useEffect(begin, [begin]);
+
+  return (
+    <Dialog
+      title={t("signin.title", { provider: label })}
+      width={460}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onManage}>
+            {t("signin.other")}
+          </Button>
+          <Button onClick={onClose}>{t("signin.cancel")}</Button>
+          {error && (
+            <Button variant="primary" onClick={begin}>
+              {t("signin.retry")}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="dialog-body signin" aria-live="polite">
+        {error ? (
+          <div className="callout callout-error" role="alert">
+            <p>{error}</p>
+          </div>
+        ) : (
+          <FlowProgress host={host} code={flow?.code ?? null} />
+        )}
+        <p className="muted small">{t(profileId ? "signin.privacy" : "signin.privacyNew", { provider: label })}</p>
+      </div>
+    </Dialog>
+  );
+}
 
 interface Props {
   profile: Profile;
@@ -24,16 +155,10 @@ export function SignIn({ profile, onSignedIn, onError }: Props) {
   const [kind, setKind] = useState<OAuthKind>("github");
   const [host, setHost] = useState("github.com");
   const [clientId, setClientId] = useState("");
-  const [flow, setFlow] = useState<{ id: number; code: SignInCode | null } | null>(null);
-  const [copied, setCopied] = useState(false);
-  const activeFlow = useRef<number | null>(null);
+  const { flow, start, cancel } = useDeviceFlow(onSignedIn, onError);
 
   useEffect(() => {
     oauthPresets().then(setPresets, (e) => onError(String(e)));
-    // Leaving the dialog mid-sign-in must not leave a poller running.
-    return () => {
-      if (activeFlow.current !== null) void oauthCancel(activeFlow.current);
-    };
   }, [onError]);
 
   const preset = presets.find((p) => p.kind === kind);
@@ -46,72 +171,11 @@ export function SignIn({ profile, onSignedIn, onError }: Props) {
     setClientId("");
   };
 
-  const start = async () => {
-    const { flowId, done } = oauthSignIn(
-      {
-        profile_id: profile.id,
-        kind,
-        host: host.trim(),
-        client_id: builtIn ? null : clientId.trim() || null,
-      },
-      (code) => setFlow((f) => (f ? { ...f, code } : f)),
-    );
-    activeFlow.current = flowId;
-    setFlow({ id: flowId, code: null });
-    setCopied(false);
-    try {
-      await done;
-      await onSignedIn();
-    } catch (e) {
-      onError(String(e));
-    } finally {
-      activeFlow.current = null;
-      setFlow(null);
-    }
-  };
-
-  const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch {
-      /* clipboard unavailable: the code is on screen anyway */
-    }
-  };
-
   if (flow) {
     return (
       <div className="signin waiting" aria-live="polite">
-        {flow.code ? (
-          <>
-            <p>
-              {flow.code.opened
-                ? "A browser page was opened. Enter this code there to approve:"
-                : "Open this page in your browser and enter the code:"}
-            </p>
-            <div className="device-code">
-              <code className="selectable">{flow.code.user_code}</code>
-              <Button
-                size="sm"
-                icon={copied ? Check : Copy}
-                onClick={() => void copy(flow.code!.user_code)}
-              >
-                {copied ? "Copied" : "Copy"}
-              </Button>
-            </div>
-            <p className="muted small">
-              <ExternalLink size={12} /> {flow.code.verification_uri}
-            </p>
-            <p className="muted small">
-              <Spinner size={12} /> Waiting for you to approve…
-            </p>
-          </>
-        ) : (
-          <p className="muted">
-            <Spinner size={12} /> Contacting {host}…
-          </p>
-        )}
-        <Button onClick={() => void oauthCancel(flow.id)}>Cancel</Button>
+        <FlowProgress host={flow.host} code={flow.code} />
+        <Button onClick={cancel}>Cancel</Button>
       </div>
     );
   }
@@ -138,7 +202,14 @@ export function SignIn({ profile, onSignedIn, onError }: Props) {
         <Button
           variant="primary"
           icon={LogIn}
-          onClick={() => void start()}
+          onClick={() =>
+            void start({
+              profile_id: profile.id,
+              kind,
+              host: host.trim(),
+              client_id: builtIn ? null : clientId.trim() || null,
+            })
+          }
           disabled={!host.trim() || (!builtIn && !clientId.trim())}
         >
           Sign in

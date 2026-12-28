@@ -126,7 +126,7 @@ export function SettingsPage({ repo, profiles, theme, onTheme, initialPage = "ge
         <div className="set-nav-group">
           <span className="set-nav-label">{t("settings.currentProfile")}</span>
           <div className="set-profile">
-            <Avatar name={active?.user_name ?? "Git"} email={active?.user_email} size={22} />
+            <Avatar name={active?.user_name ?? "Git"} email={active?.user_email ?? profiles?.git_email ?? undefined} size={22} />
             <strong>{active ? active.name : t("settings.systemDefault")}</strong>
           </div>
         </div>

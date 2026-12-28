@@ -160,7 +160,7 @@ export function ProfilesDialog({ snapshot, onChanged, onClose }: Props) {
               className={p.id === selected ? "profile-item active" : "profile-item"}
               onClick={() => setSelected(p.id)}
             >
-              <Avatar name={p.user_name || p.name} size={26} />
+              <Avatar name={p.user_name || p.name} email={p.user_email} size={26} />
               <span className="profile-item-text">
                 <strong>{p.name}</strong>
                 <span>{p.user_email}</span>

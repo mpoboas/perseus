@@ -2,6 +2,28 @@
 
 Commit subjects are the detailed changelog (`git log --format=%s`); this file is the summary for each release.
 
+## Unreleased
+
+**Closer to GitKraken**
+- The window is laid out like GitKraken's: repository tabs in the title bar, repository and branch pickers, a
+  centred toolbar with labels above the icons, collapsible sidebar sections and one panel on the right.
+- The commit graph has square, rounded corners, colour bands that end in a bright edge, and branch labels of one
+  width in their lane's colour. Midnight is the new default palette, with a neutral grey and its own lane colours;
+  Slate and Indigo stay in *Settings → UI Customization*.
+
+**Signing in**
+- *Sign in with GitHub* is one click from the toolbar's profile menu, the welcome screen and the clone and create
+  dialogs. The browser opens with the code already copied, and a profile is made from the account if there is
+  none. It keeps the name and address your Git configuration already uses.
+
+**Fewer password prompts on macOS**
+- Only the app opens the keychain, once per run. Git's credential helper asks the app for the token, where it
+  used to be a second program that macOS asked about separately.
+
+**Pictures**
+- Authors no longer lose their picture because their newest commit was not pushed yet. Pictures are kept on disk
+  between runs, and your own shows without a commit on screen.
+
 ## 0.2.0: automatic updates
 
 **Automatic updates**

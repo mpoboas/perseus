@@ -17,6 +17,7 @@ pub struct FileCommit {
     pub oid: String,
     pub summary: String,
     pub author: String,
+    pub author_email: String,
     /// Unix seconds.
     pub time: i64,
 }
@@ -28,7 +29,7 @@ pub fn file_history(git: &Git, path: &str) -> Result<Vec<FileCommit>> {
     let out = git.output([
         "log",
         "--follow",
-        "--format=%H%x00%an%x00%ct%x00%s",
+        "--format=%H%x00%an%x00%ae%x00%ct%x00%s",
         limit.as_str(),
         "--",
         path,
@@ -36,14 +37,15 @@ pub fn file_history(git: &Git, path: &str) -> Result<Vec<FileCommit>> {
     let mut commits = Vec::new();
     for line in String::from_utf8_lossy(&out).lines() {
         let mut f = line.split('\0');
-        let (Some(oid), Some(author), Some(time), Some(summary)) =
-            (f.next(), f.next(), f.next(), f.next())
+        let (Some(oid), Some(author), Some(email), Some(time), Some(summary)) =
+            (f.next(), f.next(), f.next(), f.next(), f.next())
         else {
             continue;
         };
         commits.push(FileCommit {
             oid: oid.to_string(),
             author: author.to_string(),
+            author_email: email.to_string(),
             time: time.parse().unwrap_or(0),
             summary: summary.to_string(),
         });

@@ -27,6 +27,7 @@ pub struct Hit {
     pub oid: String,
     pub summary: String,
     pub author: String,
+    pub author_email: String,
     pub time: i64,
 }
 
@@ -87,7 +88,7 @@ pub fn search(git: &Git, q: &SearchQuery) -> Result<Hits> {
         "--all".into(),
         "--fixed-strings".into(),
         "--regexp-ignore-case".into(),
-        "--format=%H%x00%an%x00%ct%x00%s".into(),
+        "--format=%H%x00%an%x00%ae%x00%ct%x00%s".into(),
         limit,
     ];
     // Each value is one argument glued to its option, so it can never be read as another option.
@@ -112,14 +113,15 @@ pub fn search(git: &Git, q: &SearchQuery) -> Result<Hits> {
     let mut hits = Vec::new();
     for line in String::from_utf8_lossy(&out).lines() {
         let mut f = line.split('\0');
-        let (Some(oid), Some(author), Some(time), Some(summary)) =
-            (f.next(), f.next(), f.next(), f.next())
+        let (Some(oid), Some(author), Some(email), Some(time), Some(summary)) =
+            (f.next(), f.next(), f.next(), f.next(), f.next())
         else {
             continue;
         };
         hits.push(Hit {
             oid: oid.to_string(),
             author: author.to_string(),
+            author_email: email.to_string(),
             time: time.parse().unwrap_or(0),
             summary: summary.to_string(),
         });

@@ -57,6 +57,7 @@ import {
   type GitAction,
   type GraphFilter,
   type HostingInfo,
+  type OAuthKind,
   type Issue,
   type MergeMethod,
   type LargeFile,
@@ -177,11 +178,12 @@ import { FlowFinishDialog, FlowInitDialog, FlowStartDialog } from "./GitflowDial
 import { CherryPickDialog, type PickCommit } from "./CherryPickDialog";
 import { profileFor, type ProfileRule } from "./lib/profileRules";
 import { ProfilesDialog, RULES_KEY } from "./ProfilesDialog";
+import { SignInDialog } from "./SignIn";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
 import { Toolbar } from "./Toolbar";
-import { setAvatarRepo } from "./lib/avatars";
+import { retryAvatars, setAvatarRepo } from "./lib/avatars";
 import { undoName } from "./lib/format";
 import { perseusLink, repoLabel, restoreTabs, swapTabSets, type TabSets } from "./lib/repos";
 import { layoutMenu } from "./menuLayout";
@@ -288,6 +290,7 @@ function App() {
   const [reveal, setReveal] = useState<{ row: number; nonce: number } | null>(null);
   const [profiles, setProfiles] = useState<ProfilesSnapshot | null>(null);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [signInTo, setSignInTo] = useState<OAuthKind | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1750,6 +1753,8 @@ function App() {
   }, [recents]);
 
   const activeProfile = profiles?.profiles.find((p) => p.id === profiles.active) ?? null;
+  const signInToGitHub =
+    profiles && !activeProfile?.credentials.some((c) => c.host === "github.com") ? () => setSignInTo("github") : null;
   const identity = activeProfile ? { name: activeProfile.user_name, email: activeProfile.user_email } : null;
 
   /**
@@ -1860,7 +1865,7 @@ function App() {
     window.setTimeout(() => document.querySelector<HTMLElement>(".graph-scroller")?.focus({ preventScroll: true }), 0);
   };
 
-  const overlayOpen = paletteOpen || shortcutsOpen || settingsOpen || profilesOpen || newBranchOpen || !!confirm || !!menu;
+  const overlayOpen = paletteOpen || shortcutsOpen || settingsOpen || profilesOpen || !!signInTo || newBranchOpen || !!confirm || !!menu;
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyHandler.current = (e) => {
     // The shortcut recorder in Settings is listening for the keys it is about to bind.
@@ -2006,6 +2011,7 @@ function App() {
     add({ id: "zoom-in", title: "Zoom in", group: "Actions", icon: ZoomIn, shortcut: keys.zoomIn[0], run: () => setZoomPref(stepZoom(zoom, 1)) });
     add({ id: "zoom-out", title: "Zoom out", group: "Actions", icon: ZoomOut, shortcut: keys.zoomOut[0], run: () => setZoomPref(stepZoom(zoom, -1)) });
     add({ id: "zoom-reset", title: "Actual size", group: "Actions", icon: ZoomIn, shortcut: keys.zoomReset[0], run: () => setZoomPref(ZOOM_DEFAULT) });
+    if (signInToGitHub) add({ id: "signin", title: "Sign in with GitHub", group: "Actions", icon: Users, run: signInToGitHub });
     add({ id: "profiles", title: "Manage profiles…", group: "Actions", icon: Users, run: () => setProfilesOpen(true) });
     add({ id: "shortcuts", title: "Keyboard shortcuts", group: "Actions", icon: Keyboard, shortcut: keys.help[0], run: () => setShortcutsOpen(true) });
     add({ id: "settings", title: "Settings…", group: "Actions", icon: Settings, shortcut: keys.settings[0], run: () => openSettings() });
@@ -2129,6 +2135,7 @@ function App() {
         onPalette={() => setPaletteOpen(true)}
         onCancelLoad={() => streamId.current !== null && void cancelStream(streamId.current)}
         onProfiles={() => setProfilesOpen(true)}
+        onSignIn={signInToGitHub}
         onSwitchProfile={(id) => void switchProfile(id, true)}
         onPinProfile={() => {
           if (!repo || !activeProfile) return;
@@ -2369,6 +2376,7 @@ function App() {
                 />
               ) : (
                 <ChangesPanel
+                  gitEmail={profiles?.git_email ?? null}
                   largeFiles={largeFiles}
                   onTrackLarge={(pattern) =>
                     void act("Updating LFS…", "all", (id) => lfsTrack(id, pattern), {
@@ -2421,6 +2429,7 @@ function App() {
           onPalette={() => setPaletteOpen(true)}
           onClone={() => setCloneOpen(true)}
           onInit={() => setCreateOpen(true)}
+          onSignIn={signInToGitHub}
         />
       )}
       </div>
@@ -2649,6 +2658,10 @@ function App() {
             setCloneOpen(false);
             setProfilesOpen(true);
           }}
+          onSignIn={(kind) => {
+            setCloneOpen(false);
+            setSignInTo(kind);
+          }}
         />
       )}
       {createOpen && (
@@ -2659,6 +2672,10 @@ function App() {
           onProfiles={() => {
             setCreateOpen(false);
             setProfilesOpen(true);
+          }}
+          onSignIn={(kind) => {
+            setCreateOpen(false);
+            setSignInTo(kind);
           }}
         />
       )}
@@ -2694,12 +2711,32 @@ function App() {
           }}
         />
       )}
+      {signInTo && (
+        <SignInDialog
+          kind={signInTo}
+          profileId={activeProfile?.id ?? null}
+          onClose={() => setSignInTo(null)}
+          onManage={() => {
+            setSignInTo(null);
+            setProfilesOpen(true);
+          }}
+          onDone={async () => {
+            setSignInTo(null);
+            toast.success(t("signin.done", { provider: signInTo === "github" ? "GitHub" : "GitLab" }));
+            await reloadProfiles();
+            retryAvatars();
+            const open = repoRef.current;
+            if (open) await Promise.all([loadStatus(open), loadHosting(open)]);
+          }}
+        />
+      )}
       {profilesOpen && profiles && (
         <ProfilesDialog
           snapshot={profiles}
           onChanged={reloadProfiles}
           onClose={() => {
             setProfilesOpen(false);
+            retryAvatars();
             // Credentials or identity may have changed what git operations will do.
             if (repoRef.current) void loadStatus(repoRef.current);
           }}

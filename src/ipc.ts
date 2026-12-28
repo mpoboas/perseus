@@ -326,6 +326,8 @@ export interface ProfilesSnapshot {
   active: string | null;
   /** False when the credential helper binary is missing next to the app. */
   helper_available: boolean;
+  /** The address in the user's own Git configuration, when no profile is active. */
+  git_email: string | null;
 }
 
 export interface ProfileInput {
@@ -374,10 +376,13 @@ export interface SignInCode {
   expires_in: number;
   /** Whether Perseus managed to open the page in the browser. */
   opened: boolean;
+  /** Whether the code is on the clipboard already. */
+  copied: boolean;
 }
 
 export interface SignInRequest {
-  profile_id: string;
+  /** Null makes a profile from the account (or reuses the one with the same address). */
+  profile_id: string | null;
   kind: OAuthKind;
   host: string;
   client_id?: string | null;
@@ -389,15 +394,15 @@ export const oauthCancel = (flowId: number) => invoke<void>("oauth_cancel", { fl
 
 let nextFlowId = 1;
 
-/** Starts a sign-in. `done` resolves once the token is in the keychain. */
+/** Starts a sign-in. `done` resolves with the profile once its token is in the keychain. */
 export function oauthSignIn(
   request: SignInRequest,
   onCode: (code: SignInCode) => void,
-): { flowId: number; done: Promise<void> } {
+): { flowId: number; done: Promise<string> } {
   const flowId = nextFlowId++;
   const channel = new Channel<SignInCode>();
   channel.onmessage = onCode;
-  const done = invoke<void>("oauth_sign_in", { request, flowId, onEvent: channel });
+  const done = invoke<string>("oauth_sign_in", { request, flowId, onEvent: channel });
   return { flowId, done };
 }
 
@@ -545,6 +550,7 @@ export interface FileCommit {
   oid: string;
   summary: string;
   author: string;
+  author_email: string;
   time: number;
 }
 
@@ -600,6 +606,7 @@ export interface SearchHit {
   oid: string;
   summary: string;
   author: string;
+  author_email: string;
   time: number;
 }
 
@@ -987,9 +994,15 @@ export const largeStagedFiles = (repoId: number, megabytes: number) =>
   invoke<LargeFile[]>("large_staged_files", { repoId, megabytes });
 export const activityLog = () => invoke<LogEntry[]>("activity_log");
 
-/** A `data:` URL with the author's GitHub picture, or null when there is none (see `avatars.rs`). */
-export const authorAvatar = (repoId: number, email: string, sha: string, gravatar: boolean) =>
-  invoke<string | null>("author_avatar", { repoId, email, sha, gravatar });
+/** `url` is a `data:` URL, or null when there is none; `retry` says that asking again later may help. */
+export interface Picture {
+  url: string | null;
+  retry: boolean;
+}
+
+/** The author's picture (see `avatars.rs`). The repository and the commit only add places to look. */
+export const authorAvatar = (repoId: number | null, email: string, sha: string | null, gravatar: boolean) =>
+  invoke<Picture>("author_avatar", { repoId, email, sha, gravatar });
 
 /** The picture of the account that owns the repository's GitHub remote, if there is one. */
 export const remoteAvatar = (repoId: number) => invoke<string | null>("remote_avatar", { repoId });

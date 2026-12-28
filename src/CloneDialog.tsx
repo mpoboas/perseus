@@ -4,6 +4,7 @@ import { FolderField, hostLabel, hostSources, type Source, SourceRail } from "./
 import {
   type ChosenFolder,
   type HostAccount,
+  type OAuthKind,
   hostAccounts,
   listNamespaces,
   listRemoteRepositories,
@@ -18,6 +19,7 @@ interface Props {
   /** Clones a repository of the account (forking it first when asked) into the chosen folder. */
   onCloneHost: (host: string, repo: RemoteRepo, fork: boolean, folder: ChosenFolder) => void;
   onProfiles: () => void;
+  onSignIn: (kind: OAuthKind) => void;
   onClose: () => void;
 }
 
@@ -26,7 +28,7 @@ type Listing = { state: "loading" } | { state: "error"; message: string } | { st
 const URL_SOURCE: Source = { id: "url", label: "Clone with URL", icon: Globe };
 
 /** Clone by address, or pick from the repositories of the signed-in GitHub or GitLab account. */
-export function CloneDialog({ onCloneUrl, onCloneHost, onProfiles, onClose }: Props) {
+export function CloneDialog({ onCloneUrl, onCloneHost, onProfiles, onSignIn, onClose }: Props) {
   const [accounts, setAccounts] = useState<HostAccount[]>([]);
   const [source, setSource] = useState("url");
   const [folder, setFolder] = useState<ChosenFolder | null>(null);
@@ -119,6 +121,16 @@ export function CloneDialog({ onCloneUrl, onCloneHost, onProfiles, onClose }: Pr
               <TriangleAlert size={16} />
               <div>
                 <p>Sign in to {hostLabel(account.host)} to see your repositories here.</p>
+                {(account.host === "github.com" || account.host === "gitlab.com") && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={() => onSignIn(account.host === "github.com" ? "github" : "gitlab")}
+                  >
+                    Sign in
+                  </Button>
+                )}{" "}
                 <Button type="button" size="sm" onClick={onProfiles}>
                   Manage profiles
                 </Button>
