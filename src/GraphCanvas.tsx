@@ -29,11 +29,11 @@ const MIN_MESSAGE_W = 150;
 /** Merge commits are small solid dots; every other commit is an avatar disc. */
 const NODE_R = 5.5;
 const AVATAR_R = 10;
-const CHIP_H = 18;
+const CHIP_H = 22;
 const AVATAR_D = 18;
 /** Gap kept between the ref column's text and its edge. */
 const REF_PAD = 8;
-const ICON = 12;
+const ICON = 14;
 /** Space above and below each row's colour band. */
 const BAND_GAP = 2;
 /** The bright edge that closes a band, just before the message. */
@@ -50,6 +50,9 @@ const PATH_TAG = new Path2D(
   "M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42zM7.5 7.5h.01",
 );
 const PATH_CHECK = new Path2D("M20 6 9 17l-5-5");
+const PATH_PENCIL = new Path2D("M4 20l1-5L16 4l4 4L9 19zM14 6l4 4");
+const PATH_PLUS = new Path2D("M12 5v14M5 12h14");
+const PATH_MINUS = new Path2D("M5 12h14");
 
 function icon(ctx: CanvasRenderingContext2D, path: Path2D, x: number, y: number, color: string) {
   const k = ICON / 24;
@@ -83,7 +86,6 @@ interface Palette {
   selected: string;
   selectedText: string;
   selectedEdge: string;
-  wip: string;
   add: string;
   mod: string;
   del: string;
@@ -109,7 +111,6 @@ function readPalette(): Palette {
     selected: v("--graph-selected"),
     selectedText: v("--graph-selected-text") || "#fff",
     selectedEdge: v("--graph-selected-edge") || v("--accent"),
-    wip: v("--graph-wip"),
     add: v("--st-add"),
     mod: v("--st-mod"),
     del: v("--st-del"),
@@ -346,6 +347,10 @@ export function GraphCanvas({
     const now = Date.now();
     const yOf = (display: number) => display * ROW_H - top;
 
+    // The working-tree row belongs to HEAD's lane.
+    const headLane = headIdx !== null ? (store.rows[headIdx]?.graph.lane ?? 0) : 0;
+    const headColor = headIdx !== null ? (store.rows[headIdx]?.graph.color ?? 0) : 0;
+
     // Pass 0: each commit gets a band in its branch colour that starts at its avatar and ends where
     // the message begins, with a small gap above and below so neighbouring rows stay separate.
     for (let d = Math.max(firstDisplay, off); latest.current.bands && d <= lastDisplay; d++) {
@@ -354,19 +359,30 @@ export function GraphCanvas({
       const x0 = laneX(row.graph.lane);
       const x1 = base + gW;
       if (x1 <= x0) continue;
-      ctx.fillStyle = rgba(lane(row.graph.color), 0.26);
+      ctx.fillStyle = rgba(lane(row.graph.color), 0.13);
       ctx.fillRect(x0, yOf(d) + BAND_GAP, x1 - x0, ROW_H - BAND_GAP * 2);
     }
 
-    // Pass 1: row backgrounds (hover and selection).
+    // Pass 1: row backgrounds (hover and selection). With bands on, the selection fills the text
+    // columns and brightens the row's band, which already reaches back to the commit.
     const selDisplay = sel === "wip" ? 0 : sel === null ? null : sel + off;
     const isSel = (d: number) => d === selDisplay || (d >= off && latest.current.picked.has(d - off));
     for (let d = firstDisplay; d <= lastDisplay; d++) {
       if (d === selDisplay || (d >= off && latest.current.picked.has(d - off))) {
-        ctx.fillStyle = pal.selected;
-        ctx.fillRect(0, yOf(d), w, ROW_H);
-        ctx.fillStyle = pal.selectedEdge;
-        ctx.fillRect(0, yOf(d), 2, ROW_H);
+        const x1 = base + gW;
+        const color = d < off ? headColor : store.rows[d - off]?.graph.color;
+        const ln = d < off ? headLane : store.rows[d - off]?.graph.lane;
+        if (latest.current.bands && color !== undefined && ln !== undefined) {
+          ctx.fillStyle = rgba(lane(color), 0.45);
+          ctx.fillRect(laneX(ln), yOf(d) + BAND_GAP, x1 - laneX(ln), ROW_H - BAND_GAP * 2);
+          ctx.fillStyle = pal.selected;
+          ctx.fillRect(x1, yOf(d) + BAND_GAP, w - x1, ROW_H - BAND_GAP * 2);
+        } else {
+          ctx.fillStyle = pal.selected;
+          ctx.fillRect(0, yOf(d), w, ROW_H);
+          ctx.fillStyle = pal.selectedEdge;
+          ctx.fillRect(0, yOf(d), 2, ROW_H);
+        }
       } else if (d === hover.current) {
         ctx.fillStyle = pal.hover;
         ctx.fillRect(0, yOf(d), w, ROW_H);
@@ -390,7 +406,7 @@ export function GraphCanvas({
 
     // Where each visible row's ref chips sit in the left column; drawn in pass 3, but the
     // connector from the last chip to the node is part of the graph and is drawn here.
-    ctx.font = `600 11px ${pal.font}`;
+    ctx.font = `12.5px ${pal.font}`;
     const chipLayouts = new Map<number, ChipLayout>();
     for (let d = Math.max(firstDisplay, off); d <= lastDisplay; d++) {
       const row = store.rows[d - off];
@@ -415,11 +431,10 @@ export function GraphCanvas({
 
     // The working-tree row hangs off HEAD's lane with a dashed connector.
     if (wipInfo && firstDisplay === 0) {
-      const headLane = headIdx !== null ? (store.rows[headIdx]?.graph.lane ?? 0) : 0;
       const x = laneX(headLane);
       const cy = yOf(0) + ROW_H / 2;
       const toY = headIdx !== null ? yOf(headIdx + off) + ROW_H / 2 : cy + ROW_H;
-      ctx.strokeStyle = pal.wip;
+      ctx.strokeStyle = lane(headColor);
       ctx.setLineDash([3, 4]);
       ctx.lineCap = "butt";
       line(ctx, x, cy, x, Math.min(toY, h + ROW_H));
@@ -429,8 +444,8 @@ export function GraphCanvas({
       ctx.arc(x, cy, AVATAR_R - 1, 0, Math.PI * 2);
       ctx.fillStyle = pal.bg;
       ctx.fill();
-      ctx.setLineDash([2.5, 2.5]);
-      ctx.lineWidth = 1.75;
+      ctx.setLineDash([3, 2.5]);
+      ctx.lineWidth = 2;
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineWidth = 2;
@@ -462,8 +477,9 @@ export function GraphCanvas({
       const layout = chipLayouts.get(d);
       if (layout && layout.items.length > 0) {
         ctx.strokeStyle = lane(g.color);
-        ctx.globalAlpha = 0.5;
-        ctx.lineWidth = 1;
+        const current = layout.items[0].chip.kind === "head";
+        ctx.globalAlpha = current ? 1 : 0.45;
+        ctx.lineWidth = current ? 2 : 1;
         line(ctx, REF_PAD + layout.end, cy, nx, cy);
         ctx.globalAlpha = 1;
         ctx.lineWidth = 2;
@@ -540,17 +556,17 @@ export function GraphCanvas({
         ctx.fillStyle = pal.dim;
         ctx.fillText("// WIP", messageLeft + 8, cy + 0.5);
         let x = messageLeft + boxW + 12;
-        ctx.font = `600 12px ${pal.font}`;
-        for (const [n, sign, color] of [
-          [wipInfo.added, "+", pal.add],
-          [wipInfo.modified, "~", pal.mod],
-          [wipInfo.deleted, "−", pal.del],
+        for (const [n, shape, color] of [
+          [wipInfo.modified, PATH_PENCIL, pal.mod],
+          [wipInfo.added, PATH_PLUS, pal.add],
+          [wipInfo.deleted, PATH_MINUS, pal.del],
         ] as const) {
           if (n <= 0) continue;
-          const t = `${sign}${n}`;
-          ctx.fillStyle = color;
-          ctx.fillText(t, x, cy);
-          x += ctx.measureText(t).width + 9;
+          icon(ctx, shape, x, cy - ICON / 2, d === selDisplay ? pal.selectedText : color);
+          x += ICON + 4;
+          ctx.fillStyle = d === selDisplay ? pal.selectedText : pal.text;
+          ctx.fillText(String(n), x, cy + 0.5);
+          x += ctx.measureText(String(n)).width + 9;
         }
         continue;
       }
@@ -601,7 +617,7 @@ export function GraphCanvas({
       const layout = chipLayouts.get(d);
       const rowBadges: Badge[] = [];
       if (layout) {
-        ctx.font = `600 11px ${pal.font}`;
+        ctx.font = `12.5px ${pal.font}`;
         const laneColor = lane(row.graph.color);
         if (layout.ghost) ctx.globalAlpha = 0.5;
         for (const it of layout.items) {
@@ -610,7 +626,7 @@ export function GraphCanvas({
           const fill = mix(laneColor, pal.bg, head ? HEAD_FILL : CHIP_FILL);
           const ink = inkOn(fill);
           ctx.beginPath();
-          ctx.roundRect(x, cy - CHIP_H / 2, it.w, CHIP_H, 3);
+          ctx.roundRect(x, cy - CHIP_H / 2, it.w, CHIP_H, 2);
           ctx.fillStyle = fill;
           ctx.fill();
           let tx = x + 6;
@@ -628,7 +644,7 @@ export function GraphCanvas({
             if (owner) {
               ctx.save();
               ctx.beginPath();
-              ctx.arc(ix + ICON / 2, cy, ICON / 2, 0, Math.PI * 2);
+              ctx.roundRect(ix, cy - ICON / 2, ICON, ICON, 1);
               ctx.clip();
               ctx.drawImage(owner, ix, cy - ICON / 2, ICON, ICON);
               ctx.restore();
@@ -645,7 +661,7 @@ export function GraphCanvas({
         if (layout.more > 0) {
           const fill = mix(laneColor, pal.bg, CHIP_FILL);
           ctx.beginPath();
-          ctx.roundRect(base - REF_PAD - MORE_W, cy - CHIP_H / 2, MORE_W, CHIP_H, 3);
+          ctx.roundRect(base - REF_PAD - MORE_W, cy - CHIP_H / 2, MORE_W, CHIP_H, 2);
           ctx.fillStyle = fill;
           ctx.fill();
           ctx.fillStyle = inkOn(fill);
@@ -655,8 +671,8 @@ export function GraphCanvas({
       }
       if (rowBadges.length) badges.current.set(r, rowBadges);
 
-      ctx.font = `${d === selDisplay ? "700 " : ""}13px ${pal.font}`;
-      ctx.fillStyle = isSel(d) ? pal.selectedText : row.parents.length <= 1 ? pal.text : pal.dim;
+      ctx.font = `13px ${pal.font}`;
+      ctx.fillStyle = isSel(d) ? pal.selectedText : pal.text;
       ctx.textAlign = "left";
       ctx.fillText(fit(ctx, row.summary, messageRight - messageLeft), messageLeft, cy);
 

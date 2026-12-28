@@ -16,8 +16,8 @@
   --radius-lg: 12px;
   --radius-pill: 999px;
 
-  --toolbar-h: 56px;
-  --statusbar-h: 24px;
+  --toolbar-h: 47px;
+  --statusbar-h: 26px;
 
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur-fast: 90ms;
@@ -73,7 +73,6 @@
   --graph-selected: #2f5fd0;
   --graph-selected-text: #ffffff;
   --graph-selected-edge: #9db4ff;
-  --graph-wip: #a3abbb;
 
   --lane-0: #3fd0c8;
   --lane-1: #f0a35e;
@@ -138,7 +137,6 @@
   --graph-selected: #2a56c8;
   --graph-selected-text: #ffffff;
   --graph-selected-edge: #163a9c;
-  --graph-wip: #676f7e;
 
   --lane-0: #12968f;
   --lane-1: #e0701a;
@@ -185,7 +183,6 @@
   --graph-selected: #3f48c9;
   --graph-selected-text: #ffffff;
   --graph-selected-edge: #b4bcff;
-  --graph-wip: #b4b9e6;
   --lane-3: #8f9dff;
 }
 
@@ -215,7 +212,6 @@
   --graph-selected: #3a3fc4;
   --graph-selected-text: #ffffff;
   --graph-selected-edge: #1f2394;
-  --graph-wip: #5f669c;
   --lane-3: #4348d6;
 }
 

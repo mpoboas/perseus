@@ -15,6 +15,7 @@ import {
   CircleDot,
   GitFork,
   GitPullRequest,
+  Laptop,
   Plus,
   Search,
   Tag,
@@ -62,7 +63,7 @@ interface Props {
 }
 
 const SECTIONS: { kind: RefInfo["kind"]; id: string; title: string; icon: typeof GitBranch }[] = [
-  { kind: "branch", id: "local", title: "Local", icon: GitBranch },
+  { kind: "branch", id: "local", title: "Local", icon: Laptop },
   { kind: "remote", id: "remote", title: "Remote", icon: Cloud },
   { kind: "tag", id: "tags", title: "Tags", icon: Tag },
 ];
@@ -142,7 +143,7 @@ export function Sidebar({ repoPath, rail = false, onRailChange, refs, stashes, h
     return (
       <nav className="sidebar sidebar-rail" aria-label="References">
         <button className="rail-collapse" aria-label="Expand the sidebar" title="Expand the sidebar" onClick={() => onRailChange?.(false)}>
-          <ChevronRight size={14} />
+          <ChevronRight size={14} strokeWidth={3} />
         </button>
         {railItems.map(({ id, title, icon: Icon, n }) => (
           <button key={id} className="rail-item" aria-label={`${title}, ${n}`} title={`${title} (${n})`} onClick={() => pickFromRail(id)}>
@@ -155,29 +156,82 @@ export function Sidebar({ repoPath, rail = false, onRailChange, refs, stashes, h
     );
   }
 
+  const refSection = ({ kind, id, title, icon: Icon }: (typeof SECTIONS)[number]) => {
+    const all = refs.filter((r) => r.kind === kind);
+    if (all.length === 0) return null;
+    const matches = filtering
+      ? all
+          .map((r) => ({ r, m: fuzzyMatch(filter, r.name) }))
+          .filter((x): x is { r: RefInfo; m: NonNullable<typeof x.m> } => x.m !== null)
+          .sort((a, b) => b.m.score - a.m.score)
+      : [];
+    if (filtering && matches.length === 0) return null;
+    const open = filtering || isOpen(id);
+    return (
+      <section key={id} id={`side-sec-${id}`} className="side-section">
+        <button className="side-head" aria-expanded={open} onClick={() => toggleSection(id)}>
+          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          <Icon size={16} />
+          <span>{title}</span>
+          <span className="side-count">{filtering ? matches.length : all.length}</span>
+        </button>
+        {open &&
+          (filtering ? (
+            <ul>
+              {matches.map(({ r, m }) => (
+                <RefRow
+                  key={r.name}
+                  state={hidden.has(r.name) ? "hidden" : solo.has(r.name) ? "solo" : undefined}
+                  info={r}
+                  label={<Highlight text={r.name} positions={m.positions} />}
+                  depth={0}
+                  onJump={onJump}
+                  onCheckout={onCheckout}
+                  onMenu={onMenu}
+                />
+              ))}
+            </ul>
+          ) : (
+            <Tree
+              nodes={buildRefTree(all)}
+              hidden={hidden}
+              solo={solo}
+              depth={0}
+              sectionId={id}
+              collapsed={collapsed}
+              toggle={toggle}
+              onJump={onJump}
+              onCheckout={onCheckout}
+              onMenu={onMenu}
+            />
+          ))}
+      </section>
+    );
+  };
+
   return (
     <nav className="sidebar" aria-label="References">
       <div className="sidebar-viewing">
-        <span>Viewing {viewing}</span>
         {onRailChange && (
           <button className="rail-collapse" aria-label="Collapse the sidebar to icons" title="Collapse the sidebar to icons" onClick={() => onRailChange(true)}>
-            <ChevronLeft size={14} />
+            <ChevronLeft size={14} strokeWidth={3} />
           </button>
         )}
+        <span>
+          Viewing <strong>{viewing}</strong>
+        </span>
+        <IconButton icon={Plus} label="New branch" size="sm" disabled={busy} onClick={() => setCreating(true)} />
       </div>
       <div className="sidebar-tools">
-        <div className="input-wrap has-icon">
-          <Search size={14} />
-          <input
-            className="input"
-            value={filter}
-            placeholder="Filter branches and tags"
-            aria-label="Filter references"
-            onChange={(e) => setFilter(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setFilter("")}
-          />
-        </div>
-        <IconButton icon={Plus} label="New branch" disabled={busy} onClick={() => setCreating(true)} />
+        <input
+          className="input"
+          value={filter}
+          placeholder="Filter branches and tags"
+          aria-label="Filter references"
+          onChange={(e) => setFilter(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setFilter("")}
+        />
+        <Search size={15} />
       </div>
 
       {creating && (
@@ -204,64 +258,13 @@ export function Sidebar({ repoPath, rail = false, onRailChange, refs, stashes, h
 
       <div className="sidebar-scroll">
         {refs.length === 0 && <EmptyState icon={GitBranch} title="No references" hint="Branches and tags appear here." />}
-        {SECTIONS.map(({ kind, id, title, icon: Icon }) => {
-          const all = refs.filter((r) => r.kind === kind);
-          if (all.length === 0) return null;
-          const matches = filtering
-            ? all
-                .map((r) => ({ r, m: fuzzyMatch(filter, r.name) }))
-                .filter((x): x is { r: RefInfo; m: NonNullable<typeof x.m> } => x.m !== null)
-                .sort((a, b) => b.m.score - a.m.score)
-            : [];
-          if (filtering && matches.length === 0) return null;
-          const open = filtering || isOpen(id);
-          return (
-            <section key={id} id={`side-sec-${id}`} className="side-section">
-              <button className="side-head" aria-expanded={open} onClick={() => toggleSection(id)}>
-                {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                <Icon size={14} />
-                <span>{title}</span>
-                <span className="side-count">{filtering ? matches.length : all.length}</span>
-              </button>
-              {open &&
-                (filtering ? (
-                  <ul>
-                    {matches.map(({ r, m }) => (
-                      <RefRow
-                        key={r.name}
-                        state={hidden.has(r.name) ? "hidden" : solo.has(r.name) ? "solo" : undefined}
-                        info={r}
-                        label={<Highlight text={r.name} positions={m.positions} />}
-                        depth={0}
-                        onJump={onJump}
-                        onCheckout={onCheckout}
-                        onMenu={onMenu}
-                      />
-                    ))}
-                  </ul>
-                ) : (
-                  <Tree
-                    nodes={buildRefTree(all)}
-                    hidden={hidden}
-                    solo={solo}
-                    depth={0}
-                    sectionId={id}
-                    collapsed={collapsed}
-                    toggle={toggle}
-                    onJump={onJump}
-                    onCheckout={onCheckout}
-                    onMenu={onMenu}
-                  />
-                ))}
-            </section>
-          );
-        })}
+        {SECTIONS.filter((x) => x.kind !== "tag").map(refSection)}
         {hosting && !filtering && (
           <>
             <section id="side-sec-pulls" className="side-section">
               <button className="side-head" aria-expanded={isOpen("pulls")} onClick={() => toggleSection("pulls")}>
                 {isOpen("pulls") ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                <GitPullRequest size={14} />
+                <GitPullRequest size={16} />
                 <span>{hosting.kind === "git_lab" ? "Merge requests" : "Pull requests"}</span>
                 <span className="side-count">{pulls.length}</span>
               </button>
@@ -301,7 +304,7 @@ export function Sidebar({ repoPath, rail = false, onRailChange, refs, stashes, h
             <section id="side-sec-issues" className="side-section">
               <button className="side-head" aria-expanded={isOpen("issues")} onClick={() => toggleSection("issues")}>
                 {isOpen("issues") ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                <CircleDot size={14} />
+                <CircleDot size={16} />
                 <span>Issues</span>
                 <span className="side-count">{issues.length}</span>
               </button>
@@ -325,7 +328,7 @@ export function Sidebar({ repoPath, rail = false, onRailChange, refs, stashes, h
           <section id="side-sec-stashes" className="side-section">
             <button className="side-head" aria-expanded={isOpen("stashes")} onClick={() => toggleSection("stashes")}>
               {isOpen("stashes") ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              <Archive size={14} />
+              <Archive size={16} />
               <span>Stashes</span>
               <span className="side-count">{stashes.length}</span>
             </button>
@@ -354,6 +357,7 @@ export function Sidebar({ repoPath, rail = false, onRailChange, refs, stashes, h
           </section>
         )}
         {!filtering && extras}
+        {SECTIONS.filter((x) => x.kind === "tag").map(refSection)}
         {filtering && !SECTIONS.some((s) => refs.some((r) => r.kind === s.kind && fuzzyMatch(filter, r.name))) && (
           <EmptyState icon={Search} title="No matches" hint={`Nothing is named like “${filter.trim()}”.`}>
             <button className="link-btn" onClick={() => setFilter("")}>

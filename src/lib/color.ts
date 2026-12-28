@@ -1,11 +1,11 @@
-/** Colour arithmetic for what the canvas paints itself. Colours are `#rrggbb` tokens; anything else comes back unchanged. */
+/** Colour arithmetic for what the canvas paints itself. Colours are `#rrggbb` tokens, or `#rgb`, which the build shortens them to; anything else comes back unchanged. */
 
 type Rgb = [number, number, number];
 
 function parse(hex: string): Rgb | null {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(hex.trim());
   if (!m) return null;
-  const n = parseInt(m[1], 16);
+  const n = parseInt(m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1], 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
@@ -40,5 +40,5 @@ export function ratio(a: string, b: string): number {
 export const inkOn = (fill: string): string => (ratio("#ffffff", fill) >= ratio("#000000", fill) ? "#ffffff" : "#000000");
 
 /** How much lane colour a branch label is filled with: the checked-out branch stands out. */
-export const CHIP_FILL = 0.4;
-export const HEAD_FILL = 0.8;
+export const CHIP_FILL = 0.3;
+export const HEAD_FILL = 0.5;

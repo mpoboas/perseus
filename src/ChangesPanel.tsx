@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Archive,
   CheckCircle2,
   TriangleAlert,
-  ChevronDown,
   ChevronRight,
   GitCommitHorizontal,
   GitMerge,
@@ -13,13 +11,13 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { FileListItems, FileViewToolbar, type TreeCommand, useFileView } from "./FileList";
 import { FileRow } from "./FileRow";
 import type { DiffTarget, LargeFile, LineStats, RepoStatus, StatusEntry, WorkSide } from "./ipc";
 import { usePref } from "./lib/prefs";
 import { matches, useBindings } from "./lib/shortcuts";
-import { Avatar, Button, EmptyState, IconButton, Shortcut } from "./ui";
+import { Avatar, Button, EmptyState, IconButton, Shortcut, Tooltip } from "./ui";
+import { Caret, CommitIcon, StashIcon } from "./ui/icons";
 
 interface Props {
   status: RepoStatus | null;
@@ -73,7 +71,7 @@ interface Group {
   code: (e: StatusEntry) => string;
   stats: (e: StatusEntry) => LineStats | null;
   empty: string;
-  bulk?: { label: string; icon: LucideIcon; run: () => void };
+  bulk?: { label: string; tone: "stage" | "unstage"; run: () => void };
 }
 
 export function ChangesPanel({
@@ -106,6 +104,8 @@ export function ChangesPanel({
   const [coAuthors, setCoAuthors] = useState<string[]>([]);
   const [coInput, setCoInput] = useState("");
   const [coOpen, setCoOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = usePref("changes.optionsOpen", false);
+  const optionsSet = (skipHooks ? 1 : 0) + (coAuthors.length > 0 ? 1 : 0);
   const templateTried = useRef(false);
 
   // A repository's commit template pre-fills an empty box once.
@@ -172,8 +172,8 @@ export function ChangesPanel({
       stats: (e) => (e.untracked ? null : e.worktree_stats),
       empty: "No unstaged files",
       bulk: {
-        label: "Stage all changes",
-        icon: Plus,
+        label: "Stage All Changes",
+        tone: "stage",
         run: () => onStage(unstagedAll.map((e) => e.path)),
       },
     },
@@ -186,8 +186,8 @@ export function ChangesPanel({
       stats: (e) => e.index_stats,
       empty: "No staged files",
       bulk: {
-        label: "Unstage all",
-        icon: Minus,
+        label: "Unstage All Changes",
+        tone: "unstage",
         run: () => onUnstage(staged.flatMap(paths)),
       },
     },
@@ -198,14 +198,14 @@ export function ChangesPanel({
 
   const hasSummary = summary.trim().length > 0;
   const canCommit = !busy && hasSummary && (staged.length > 0 || amend) && conflicted.length === 0;
-  // Why the big button is off, shown under it.
+  // Why the big button is off: it says so itself.
   const blocker =
     conflicted.length > 0
-      ? "Resolve the conflicts before committing."
+      ? "Resolve Conflicts to Commit"
       : staged.length === 0 && !amend
-        ? "Stage at least one file to commit."
+        ? "Stage Changes to Commit"
         : !hasSummary
-          ? "Write a summary to commit."
+          ? "Type a Message to Commit"
           : null;
   // Trailers go in their own paragraph at the end, as git expects.
   const trailers = coAuthors.map((c) => `Co-authored-by: ${c}`).join("\n");
@@ -229,17 +229,38 @@ export function ChangesPanel({
     }
   };
 
-  const plural = (n: number) => `${n} file${n === 1 ? "" : "s"}`;
+  const plural = (n: number) => `${n} File${n === 1 ? "" : "s"}`;
   const commitLabel = amend
     ? staged.length > 0
-      ? `Amend previous commit with ${plural(staged.length)}`
-      : "Amend previous commit"
+      ? `Amend Previous Commit with ${plural(staged.length)}`
+      : "Amend Previous Commit"
     : staged.length > 0
-      ? `Commit changes to ${plural(staged.length)}`
-      : "Commit changes";
+      ? `Commit Changes to ${plural(staged.length)}`
+      : "Commit Changes";
 
   return (
     <div className="changes">
+      <div className="changes-head">
+        <IconButton
+          icon={Trash2}
+          label={unstaged.length === 0 && untracked.length > 0 ? "Delete all untracked files" : "Discard all changes"}
+          size="sm"
+          className="discard-all"
+          disabled={busy || unstagedAll.length === 0}
+          onClick={() => (unstaged.length > 0 ? onDiscard(unstaged.map((e) => e.path), false) : onDiscard(untracked.map((e) => e.path), true))}
+        />
+        <span className="changes-title">
+          {status.entries.length} file change{status.entries.length === 1 ? "" : "s"} on{" "}
+          <span className="branch-tag" title={status.branch ?? undefined}>
+            {status.branch ?? "detached HEAD"}
+          </span>
+        </span>
+        <Tooltip label={identity ? `Committing as ${identity.name} <${identity.email}>` : "Committing as your Git default identity"}>
+          <span className="identity">
+            {identity ? <Avatar name={identity.name} email={identity.email} size={22} /> : <Avatar name="Git" email={gitEmail ?? undefined} size={22} />}
+          </span>
+        </Tooltip>
+      </div>
       <div className="changes-scroll">
         {status.operation && (
           <div className="op-banner" role="status">
@@ -260,14 +281,6 @@ export function ChangesPanel({
                 </Button>
               </div>
             </div>
-          </div>
-        )}
-
-        {status.entries.length > 0 && !status.operation && (
-          <div className="changes-tools">
-            <Button size="sm" variant="ghost" icon={Archive} disabled={busy} onClick={onStash}>
-              Stash changes…
-            </Button>
           </div>
         )}
 
@@ -337,28 +350,17 @@ export function ChangesPanel({
               />
             );
           };
-          const trackedUnstaged = unstaged.map((e) => e.path);
           return (
             <section key={g.id} className="change-group" aria-label={g.title}>
               <div className="group-head">
                 <button className="group-toggle" aria-expanded={open} onClick={() => setCollapsed((c) => ({ ...c, [g.id]: open }))}>
-                  {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  <Caret open={open} size={10} />
                   <span>
                     {g.title} ({g.entries.length})
                   </span>
                 </button>
                 {g.id === "conflicts" && <ShieldAlert size={14} className="conflict-icon" />}
-                {g.id === "unstaged" && trackedUnstaged.length > 0 && (
-                  <IconButton
-                    icon={Undo2}
-                    label="Discard all changes"
-                    size="sm"
-                    className="group-tool"
-                    disabled={busy}
-                    onClick={() => onDiscard(trackedUnstaged, false)}
-                  />
-                )}
-                {g.id === "unstaged" && untracked.length > 0 && (
+                {g.id === "unstaged" && untracked.length > 0 && unstaged.length > 0 && (
                   <IconButton
                     icon={Trash2}
                     label="Delete all untracked files"
@@ -372,8 +374,8 @@ export function ChangesPanel({
                     }
                   />
                 )}
-                {g.bulk && (
-                  <Button size="sm" variant="ghost" icon={g.bulk.icon} disabled={busy || g.entries.length === 0} onClick={g.bulk.run}>
+                {g.bulk && g.entries.length > 0 && (
+                  <Button size="sm" className={`btn-${g.bulk.tone}`} disabled={busy} onClick={g.bulk.run}>
                     {g.bulk.label}
                   </Button>
                 )}
@@ -398,35 +400,40 @@ export function ChangesPanel({
           void submit();
         }}
       >
-        <div className="identity" title="Change the active profile from the toolbar">
-          {identity ? <Avatar name={identity.name} email={identity.email} size={20} /> : <Avatar name="Git" email={gitEmail ?? undefined} size={20} />}
-          <span>
-            Committing as <strong>{identity ? identity.name : "your Git default identity"}</strong>
-            {identity && <span className="muted"> &lt;{identity.email}&gt;</span>}
+        <div className="composer-tabs">
+          <span className="composer-tab">
+            <CommitIcon size={16} /> Commit
           </span>
+          <IconButton icon={StashIcon} label="Stash changes…" disabled={busy || status.entries.length === 0 || !!status.operation} onClick={onStash} />
         </div>
-        <div className="summary-wrap">
-          <input
-            className="input"
-            placeholder="Summary"
-            aria-label="Commit summary"
-            value={summary}
-            onChange={(e) => setSummary(e.target.value)}
+        <label className="check-row">
+          <input type="checkbox" checked={amend} onChange={(e) => toggleAmend(e.target.checked)} /> Amend previous commit
+        </label>
+        <div className="message-box">
+          <div className="summary-wrap">
+            <input
+              placeholder="Commit summary"
+              aria-label="Commit summary"
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              onKeyDown={onKey}
+            />
+            <span
+              className={summary.length > SUMMARY_SOFT_LIMIT ? "counter over" : "counter"}
+              title={`A summary reads best within ${SUMMARY_SOFT_LIMIT} characters`}
+            >
+              {SUMMARY_SOFT_LIMIT - summary.length}
+            </span>
+          </div>
+          <textarea
+            placeholder="Description"
+            aria-label="Commit description"
+            rows={4}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
             onKeyDown={onKey}
           />
-          <span className={summary.length > SUMMARY_SOFT_LIMIT ? "counter over" : "counter"}>
-            {summary.length}/{SUMMARY_SOFT_LIMIT}
-          </span>
         </div>
-        <textarea
-          className="textarea"
-          placeholder="Description (optional)"
-          aria-label="Commit description"
-          rows={3}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          onKeyDown={onKey}
-        />
         {largeFiles.length > 0 && (
           <div className="callout callout-warn" role="alert">
             <TriangleAlert size={16} />
@@ -448,9 +455,12 @@ export function ChangesPanel({
             </div>
           </div>
         )}
-        <label className="check-row">
-          <input type="checkbox" checked={amend} onChange={(e) => toggleAmend(e.target.checked)} /> Amend previous commit
-        </label>
+        <button type="button" className="options-toggle" aria-expanded={optionsOpen} onClick={() => setOptionsOpen((o) => !o)}>
+          <ChevronRight size={15} className={optionsOpen ? "turned" : undefined} /> Commit options
+          {optionsSet > 0 && <span className="muted"> ({optionsSet} on)</span>}
+        </button>
+        {optionsOpen && (
+          <div className="commit-options">
         <label className="check-row" title="Runs git commit --no-verify: pre-commit and commit-msg hooks are skipped">
           <input type="checkbox" checked={skipHooks} onChange={(e) => setSkipHooks(e.target.checked)} /> Skip commit hooks
           {skipHooks && <span className="warn-text"> · checks like linters will not run</span>}
@@ -492,21 +502,12 @@ export function ChangesPanel({
             </>
           )}
         </div>
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={!canCommit}
-          className="commit-btn"
-          aria-describedby={blocker ? "commit-blocker" : undefined}
-        >
-          {commitLabel}
-          {commitKeys[0] && <Shortcut keys={commitKeys[0]} />}
-        </Button>
-        {blocker && (
-          <p id="commit-blocker" className="muted small commit-blocker">
-            {blocker}
-          </p>
+          </div>
         )}
+        <Button type="submit" icon={CommitIcon} disabled={!canCommit} className="commit-btn">
+          {blocker ?? commitLabel}
+          {!blocker && commitKeys[0] && <Shortcut keys={commitKeys[0]} />}
+        </Button>
       </form>
     </div>
   );

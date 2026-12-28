@@ -7,6 +7,11 @@ Commit subjects are the detailed changelog (`git log --format=%s`); this file is
 **Closer to GitKraken**
 - The window is laid out like GitKraken's: repository tabs in the title bar, repository and branch pickers, a
   centred toolbar with labels above the icons, collapsible sidebar sections and one panel on the right.
+- The tab row also holds the list of open tabs, Settings and the active profile. The toolbar gained the branch's pull
+  request, *Terminal*, *Actions* (the command palette) and *Search* (commits). Force push and push tags are on a right-click on
+  *Push* and in the palette; the theme is in *Settings → UI Customization*, and the keyboard shortcuts are in the status bar.
+- The changes panel says how many files changed and on which branch, stages everything with a green button, and
+  keeps hook and co-author options under *Commit options*. The commit button says what is still missing.
 - The commit graph has square, rounded corners, colour bands that end in a bright edge, and branch labels of one
   width in their lane's colour. Midnight is the new default palette, with a neutral grey and its own lane colours;
   Slate and Indigo stay in *Settings → UI Customization*.

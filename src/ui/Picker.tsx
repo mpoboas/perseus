@@ -1,6 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Search } from "lucide-react";
+import { Search } from "lucide-react";
+import { Caret } from "./icons";
 import { Tooltip } from "./Tooltip";
 
 interface Props {
@@ -39,7 +40,7 @@ export function Picker({ caption, value, extra, ariaLabel, tooltip, disabled, pl
         <span className="pk-value">{value}</span>
       </span>
       {extra}
-      <ChevronDown size={13} className="pk-chevron" />
+      <Caret className="pk-chevron" />
     </button>
   );
 

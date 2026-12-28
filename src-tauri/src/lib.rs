@@ -206,7 +206,9 @@ pub fn run() {
             {
                 window = window
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
-                    .hidden_title(true);
+                    .hidden_title(true)
+                    // Centred on the names in the 43 px tab row.
+                    .traffic_light_position(tauri::LogicalPosition::new(9.0, 21.0));
             }
             #[cfg(not(target_os = "macos"))]
             {

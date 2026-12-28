@@ -166,6 +166,7 @@ import { CreatePrDialog } from "./CreatePrDialog";
 import { ConflictDialog } from "./ConflictDialog";
 import { RebaseDialog } from "./RebaseDialog";
 import { NewBranchDialog } from "./NewBranchDialog";
+import { ProfileMenu } from "./ProfileMenu";
 import { RepoTabs, type Tab as RepoTab } from "./RepoTabs";
 import { RenameRepoDialog } from "./RenameRepoDialog";
 import { MaintenanceDialog } from "./MaintenanceDialog";
@@ -187,7 +188,7 @@ import { retryAvatars, setAvatarRepo } from "./lib/avatars";
 import { undoName } from "./lib/format";
 import { perseusLink, repoLabel, restoreTabs, swapTabSets, type TabSets } from "./lib/repos";
 import { layoutMenu } from "./menuLayout";
-import { Menu, type MenuItem, Splitter, useToast } from "./ui";
+import { IconButton, Menu, type MenuItem, Splitter, useToast } from "./ui";
 import { Welcome } from "./Welcome";
 
 interface ActOptions {
@@ -1117,6 +1118,24 @@ function App() {
     return null;
   };
 
+  const pushVariant = (v: "force" | "tags") => {
+    if (v === "tags") {
+      void gitOp("Pushing tags…", { op: "push", tags: true }, { done: "Tags pushed", fail: "Push failed" });
+    } else {
+      setConfirm([
+        {
+          id: "force-push",
+          title: "Force push with lease",
+          description: `Overwrites ${status?.upstream ?? "the remote branch"} with your ${status?.branch ?? "branch"}. The lease makes git refuse if somebody else pushed commits you have not fetched.`,
+          warning: "This rewrites the remote's history. Teammates who already pulled it will have to repair their copies.",
+          confirmLabel: "Force push",
+          danger: true,
+          run: { type: "git", op: { op: "push", force_with_lease: true } },
+        },
+      ]);
+    }
+  };
+
   const onPrMenu = (pr: PullRequest, x: number, y: number) => {
     const info = repoRef.current;
     if (!info || busy) return;
@@ -1975,6 +1994,8 @@ function App() {
         add({ id: "pull-merge", title: "Pull (merge)", group: "Actions", icon: ArrowDownToLine, run: () => void gitOp("Pulling…", { op: "pull", mode: "merge" }, { done: "Pulled", fail: "Pull failed" }) });
         add({ id: "pull-rebase", title: "Pull (rebase)", group: "Actions", icon: ArrowDownToLine, run: () => void gitOp("Pulling…", { op: "pull", mode: "rebase" }, { done: "Pulled", fail: "Pull failed" }) });
       }
+      if (status?.upstream) add({ id: "push-force", title: "Force push (with lease)…", group: "Actions", icon: ArrowUpFromLine, run: () => pushVariant("force") });
+      add({ id: "push-tags", title: "Push all tags", group: "Actions", icon: ArrowUpFromLine, run: () => pushVariant("tags") });
       if (cancellable) add({ id: "cancel", title: "Cancel the running operation", group: "Actions", icon: X, run: cancelRunning });
       add({ id: "undo", title: "Undo", subtitle: lastOf(undoStack(repo.path).undo)?.label, group: "Actions", icon: Undo2, shortcut: keys.undo[0], run: () => void stepHistory("undo") });
       add({ id: "redo", title: "Redo", subtitle: lastOf(undoStack(repo.path).redo)?.label, group: "Actions", icon: Redo2, shortcut: keys.redo[0], run: () => void stepHistory("redo") });
@@ -2051,6 +2072,8 @@ function App() {
   const publish = !!status?.branch && !status.upstream;
   const maxDiffH = Math.max(160, window.innerHeight - 280);
 
+  const branchPr = pulls.find((x) => x.source_branch === status?.branch) ?? null;
+
   return (
     <div className={toolbarLabels ? "app" : "app icons-only"}>
       <RepoTabs
@@ -2063,6 +2086,24 @@ function App() {
         onRename={(t) => setRenaming(t.path)}
         onToggleFavorite={(t, fav) => void toggleFavorite(t.path, fav)}
         onNew={() => void open()}
+        end={
+          <>
+            <IconButton icon={Settings} label={t("tb.settings")} shortcut={keys.settings[0]} onClick={() => openSettings()} />
+            <ProfileMenu
+              repo={repo}
+              profiles={profiles}
+              busy={!!busy}
+              onProfiles={() => setProfilesOpen(true)}
+              onSignIn={signInToGitHub}
+              onSwitchProfile={(id) => void switchProfile(id, true)}
+              onPinProfile={() => {
+                if (!repo || !activeProfile) return;
+                writePref(`repoProfile.${repo.path}`, activeProfile.id);
+                toast.success(`${repo.name} will always use ${activeProfile.name}`);
+              }}
+            />
+          </>
+        }
       />
 
       {settingsOpen && (
@@ -2087,9 +2128,7 @@ function App() {
         loading={loading}
         recents={recents}
         refs={refs}
-        profiles={profiles}
         sidebarOpen={sidebarOpen}
-        theme={theme}
         onToggleSidebar={() => setSidebarOpen((o) => !o)}
         onOpen={() => void open()}
         onOpenRecent={(p) => void openRecent(p)}
@@ -2103,23 +2142,7 @@ function App() {
             { ff_only: "Pull refuses when history has diverged", merge: "Pull creates a merge commit", rebase: "Pull rebases your commits" }[m],
           );
         }}
-        onPushVariant={(v) => {
-          if (v === "tags") {
-            void gitOp("Pushing tags…", { op: "push", tags: true }, { done: "Tags pushed", fail: "Push failed" });
-          } else {
-            setConfirm([
-              {
-                id: "force-push",
-                title: "Force push with lease",
-                description: `Overwrites ${status?.upstream ?? "the remote branch"} with your ${status?.branch ?? "branch"}. The lease makes git refuse if somebody else pushed commits you have not fetched.`,
-                warning: "This rewrites the remote's history. Teammates who already pulled it will have to repair their copies.",
-                confirmLabel: "Force push",
-                danger: true,
-                run: { type: "git", op: { op: "push", force_with_lease: true } },
-              },
-            ]);
-          }
-        }}
+        onPushVariant={pushVariant}
         onStash={() => setStashOpen(true)}
         onClone={() => setCloneOpen(true)}
         onInit={() => setCreateOpen(true)}
@@ -2134,17 +2157,10 @@ function App() {
         }
         onPalette={() => setPaletteOpen(true)}
         onCancelLoad={() => streamId.current !== null && void cancelStream(streamId.current)}
-        onProfiles={() => setProfilesOpen(true)}
-        onSignIn={signInToGitHub}
-        onSwitchProfile={(id) => void switchProfile(id, true)}
-        onPinProfile={() => {
-          if (!repo || !activeProfile) return;
-          writePref(`repoProfile.${repo.path}`, activeProfile.id);
-          toast.success(`${repo.name} will always use ${activeProfile.name}`);
-        }}
-        onTheme={setTheme}
-        onShortcuts={() => setShortcutsOpen(true)}
-        onPreferences={() => openSettings()}
+        onSearch={() => setSearchOpen(true)}
+        onTerminal={() => void doOpenIn("terminal")}
+        pr={branchPr}
+        onPrMenu={onPrMenu}
         onNewBranch={() => setNewBranchOpen(true)}
         onMergeIntoMain={mergeIntoMain}
         onToggleFavorite={(path, fav) => void toggleFavorite(path, fav)}
@@ -2441,20 +2457,17 @@ function App() {
         loading={loading}
         loaded={loaded}
         commitCount={count}
-        identity={identity}
         lastError={lastError?.title ?? null}
         onShowError={() => lastError && toast.error(lastError.title, lastError.detail)}
         onCancel={cancellable ? cancelRunning : undefined}
         pr={
           hosting
-            ? (() => {
-                const p = pulls.find((x) => x.source_branch === status?.branch);
-                return p ? { number: p.number, state: p.draft ? "draft" : p.state } : null;
-              })()
+            ? branchPr && { number: branchPr.number, state: branchPr.draft ? "draft" : branchPr.state }
             : undefined
         }
         zoom={zoom}
         onResetZoom={() => setZoomPref(ZOOM_DEFAULT)}
+        onShortcuts={() => setShortcutsOpen(true)}
       />
 
       {menu && (

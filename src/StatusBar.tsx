@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { CircleAlert, GitCommitVertical, GitPullRequest, User } from "lucide-react";
+import { CircleAlert, GitCommitVertical, GitPullRequest, Keyboard, ZoomIn } from "lucide-react";
 import pkg from "../package.json";
 import type { RepoInfo } from "./ipc";
 import { useT } from "./i18n";
@@ -14,7 +14,6 @@ interface Props {
   /** Shown once history has loaded, e.g. "1,807 commits · 0.27s". */
   loaded: string;
   commitCount: number;
-  identity: { name: string; email: string } | null;
   lastError: string | null;
   onShowError: () => void;
   /** Stops the running network operation, when there is one. */
@@ -24,6 +23,7 @@ interface Props {
   /** Current zoom, as a percentage. */
   zoom: number;
   onResetZoom: () => void;
+  onShortcuts: () => void;
 }
 
 /** The app version: asked of Tauri, with package.json as the fallback (a plain browser, tests). */
@@ -37,7 +37,7 @@ function useAppVersion(): string {
   return version;
 }
 
-export function StatusBar({ repo, busy, progress, loading, loaded, commitCount, identity, lastError, onShowError, onCancel, pr, zoom, onResetZoom }: Props) {
+export function StatusBar({ repo, busy, progress, loading, loaded, commitCount, lastError, onShowError, onCancel, pr, zoom, onResetZoom, onShortcuts }: Props) {
   const t = useT();
   const version = useAppVersion();
   return (
@@ -60,7 +60,7 @@ export function StatusBar({ repo, busy, progress, loading, loaded, commitCount, 
             {t("status.reading", { count: commitCount.toLocaleString() })}
           </span>
         ) : repo && pr !== undefined ? (
-          <span className="sb-item sb-path selectable" title={repo.path}>
+          <span className={pr ? "sb-item sb-path has-pr selectable" : "sb-item sb-path selectable"} title={repo.path}>
             <GitPullRequest size={12} /> {pr ? t("status.pr", { number: pr.number, state: pr.state }) : t("status.noPr")}
           </span>
         ) : repo ? (
@@ -82,13 +82,13 @@ export function StatusBar({ repo, busy, progress, loading, loaded, commitCount, 
             <GitCommitVertical size={12} /> {loaded}
           </span>
         )}
-        <span className="sb-item" title={identity ? `${identity.name} <${identity.email}>` : t("status.usingGitConfig")}>
-          <User size={12} /> {identity ? identity.name : t("status.gitDefaultIdentity")}
-        </span>
-        <button className="sb-item sb-zoom" onClick={onResetZoom} title={t("status.zoomReset")}>
-          {zoom}%
+        <button className="sb-item sb-btn" onClick={onShortcuts} aria-label={t("tb.shortcuts")} title={t("tb.shortcuts")}>
+          <Keyboard size={15} />
         </button>
-        <span className="sb-item sb-version">v{version}</span>
+        <button className="sb-item sb-btn" onClick={onResetZoom} title={t("status.zoomReset")}>
+          <ZoomIn size={14} /> {zoom}%
+        </button>
+        <span className="sb-item sb-version">{version}</span>
       </div>
     </footer>
   );

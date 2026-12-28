@@ -200,6 +200,7 @@ describe("Perseus", () => {
     await page.getByLabel("Commit summary").waitFor();
     await page.waitForFunction(() => document.querySelector('[aria-label="Commit summary"]').value === "Edit long.txt");
 
+    await page.getByRole("button", { name: "Commit options" }).click();
     await page.getByRole("button", { name: "Add co-authors…" }).click();
     await page.getByLabel("Co-author").fill("Grace Hopper <grace@example.com>");
     await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -432,16 +433,16 @@ describe("Perseus", () => {
     await settle();
   });
 
-  it("centres the action buttons between the two groups", async () => {
+  it("centres the action buttons in the window", async () => {
     const box = async (loc) => (await loc.first().boundingBox());
-    // Undo is the first button of the group and Pop the last.
-    const fetch = await box(page.getByRole("button", { name: "Undo", exact: true }));
-    const stashPop = await box(page.getByRole("button", { name: /^Pop/ }));
+    const actions = await box(page.locator(".tb-actions"));
+    const width = await page.evaluate(() => window.innerWidth);
+    const off = actions.x + actions.width / 2 - width / 2;
+    assert.ok(Math.abs(off) < 40, `actions are centred (off by ${Math.round(off)})`);
+    // Neither side runs into them.
     const left = await box(page.getByRole("button", { name: "Conflict detection" }));
     const right = await box(page.getByRole("button", { name: "Open command palette" }));
-    const gapLeft = fetch.x - (left.x + left.width);
-    const gapRight = right.x - (stashPop.x + stashPop.width);
-    assert.ok(Math.abs(gapLeft - gapRight) < 40, `actions are centred (gaps ${Math.round(gapLeft)} and ${Math.round(gapRight)})`);
+    assert.ok(left.x + left.width <= actions.x && right.x >= actions.x + actions.width, "the groups do not overlap");
   });
 
   it("colours code, marks the changed words and lays the diff out side by side", async () => {

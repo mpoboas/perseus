@@ -2,21 +2,20 @@
 
 .pk-trigger {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
+  align-items: flex-end;
+  gap: 9px;
+  height: var(--toolbar-h);
   min-width: 0;
-  max-width: 250px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  max-width: 280px;
+  padding: 0 9px 7px;
+  border: 0;
   background: transparent;
   color: var(--text);
   text-align: left;
 }
 .pk-trigger:hover:not(:disabled),
 .pk-trigger.open {
-  background: var(--surface-3);
+  background: var(--surface-1);
 }
 .pk-trigger:disabled {
   opacity: 0.5;
@@ -29,23 +28,21 @@
   line-height: 1.2;
 }
 .pk-caption {
-  color: var(--text-faint);
-  font-size: 10.5px;
-  letter-spacing: 0.03em;
-}
-.pk-trigger[aria-label="Switch branch"] .pk-caption {
-  color: var(--accent);
+  color: var(--text-dim);
+  font-size: 11px;
 }
 .pk-value {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 700;
+}
+.pk-sep + .pk-trigger .pk-value {
+  font-weight: 400;
 }
 .pk-chevron {
-  flex: none;
-  color: var(--text-dim);
+  margin-bottom: 5px;
 }
 .pk-sep {
   flex: none;
@@ -180,6 +177,8 @@
 
 .conflict-btn {
   position: relative;
+  flex: none;
+  width: 38px;
 }
 .conflict-btn.is-clean {
   color: var(--text-dim);

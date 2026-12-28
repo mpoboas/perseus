@@ -64,10 +64,10 @@
   enlarged so they can be seen. An SVG can be read as text too.
 - Write a summary (and optionally a description), then **Commit** or press `Ctrl+Enter`.
 - **Amend the last commit** pre-fills its message. **Add co-authors** appends `Co-authored-by`
-  trailers. **Skip commit hooks** runs `git commit --no-verify`.
+  trailers. **Skip commit hooks** runs `git commit --no-verify`. Both are under **Commit options**.
 - If a staged file is larger than the limit set in **Preferences** (50 MB by default) a warning
   appears before you commit, with a shortcut to track that type of file with Git LFS.
-- **Stash changes…** saves your work aside; stashes appear in the sidebar (right-click to apply, pop
+- **Stash changes…** (the tray beside the *Commit* tab, or *Stash* in the toolbar) saves your work aside; stashes appear in the sidebar (right-click to apply, pop
   or drop).
 
 ## Branches, merging and history editing
@@ -134,9 +134,9 @@
 
 ## Remotes, sign-in and profiles
 
-- **Fetch**, **Pull** (merge or rebase) and **Push** are in the toolbar; force push uses
-  `--force-with-lease`. Long operations can be cancelled.
-- **Profiles** (toolbar → profile menu → Manage profiles) hold a name and e-mail, an optional SSH
+- **Fetch**, **Pull** (merge or rebase) and **Push** are in the toolbar; right-click *Push* for
+  force push (it uses `--force-with-lease`) and pushing tags. Long operations can be cancelled.
+- **Profiles** (profile menu, top right → Manage profiles) hold a name and e-mail, an optional SSH
   key, an optional signing key, and a sign-in. Switch with the menu or the palette; Perseus never
   edits your global Git configuration.
   - **Automatic switching**: add a pattern such as `github.com/acme/*`; repositories whose remote
@@ -177,7 +177,7 @@ existing fork gives you that fork.
 
 ## Settings
 
-The gear in the toolbar (`Ctrl+,`, or `⌘,` on a Mac, or *Settings…* in the palette) opens Settings as a page of its own, laid out
+The gear at the top right (`Ctrl+,`, or `⌘,` on a Mac, or *Settings…* in the palette) opens Settings as a page of its own, laid out
 like GitKraken's preferences: sections on the left, the chosen one on the right, everything saved the moment it
 changes. `Esc` or *Exit Settings* goes back to where you were.
 

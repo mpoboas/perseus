@@ -14,13 +14,13 @@ type Outcome =
 const SHOWN_FILES = 6;
 
 /** A `>` pointing at a target, like GitKraken's conflict detection icon. */
-function ConflictIcon({ size = 21 }: { size?: number }) {
+function ConflictIcon() {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2.5 7.5 7 12l-4.5 4.5" />
-      <path d="M9 12h3" />
-      <circle cx="17" cy="12" r="4.8" />
-      <circle cx="17" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <svg width="28" height="22" viewBox="0 0 28 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1.5 5.5c3 0 4 5.5 8 5.5h5M1.5 16.5c3 0 4-5.5 8-5.5" />
+      <path d="M12.7 6.2a7.6 7.6 0 1 1 0 9.6" />
+      <path d="M15.6 8.1a4 4 0 1 1 0 5.8" />
+      <circle cx="18.4" cy="11" r="1.2" fill="currentColor" stroke="none" />
     </svg>
   );
 }

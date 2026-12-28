@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, ChevronDown, ChevronRight, FileStack, FolderGit2, GitFork, GitMerge, Package, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, FileStack, FolderGit2, TreePine, GitMerge, Package, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { type FlowKind, type FlowStatus, type LfsStatus, type Submodule, type Worktree, flowStatus, lfsStatus, lfsTrack, listSubmodules, listWorktrees } from "./ipc";
 import { usePref } from "./lib/prefs";
 import { repoKey } from "./settings/keys";
@@ -90,7 +90,7 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
     const items = [
       { id: "submodules", title: "Submodules", icon: Package, n: submodules.length, show: submodules.length > 0 },
       { id: "flow", title: "Gitflow", icon: GitMerge, n: flowGroups.reduce((t, g) => t + g.names.length, 0), show: !!flow?.initialized },
-      { id: "worktrees", title: "Worktrees", icon: GitFork, n: worktrees.length, show: worktrees.length > 1 },
+      { id: "worktrees", title: "Worktrees", icon: TreePine, n: worktrees.length, show: worktrees.length > 1 },
       { id: "lfs", title: "Git LFS", icon: FileStack, n: lfs?.patterns.length ?? 0, show: showLfs },
     ];
     return (
@@ -121,7 +121,7 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
     <>
       {submodules.length > 0 && (
         <section id="side-sec-submodules" className="side-section">
-          {head("submodules", <Package size={14} />, "Submodules", submodules.length)}
+          {head("submodules", <Package size={16} />, "Submodules", submodules.length)}
           {open.submodules && (
             <ul>
               {submodules.map((s) => (
@@ -155,7 +155,7 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
       )}
       {flow?.initialized && (
         <section id="side-sec-flow" className="side-section">
-          {head("flow", <GitMerge size={14} />, "Gitflow", flow.features.length + flow.releases.length + flow.hotfixes.length)}
+          {head("flow", <GitMerge size={16} />, "Gitflow", flow.features.length + flow.releases.length + flow.hotfixes.length)}
           {open.flow && (
             <ul>
               {flowGroups.map((g) => (
@@ -185,7 +185,7 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
       )}
       {worktrees.length > 1 && (
         <section id="side-sec-worktrees" className="side-section">
-          {head("worktrees", <GitFork size={14} />, "Worktrees", worktrees.length)}
+          {head("worktrees", <TreePine size={16} />, "Worktrees", worktrees.length)}
           {open.worktrees && (
             <ul>
               {worktrees.map((w) => (
@@ -197,7 +197,7 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
                     disabled={w.is_main}
                     onDoubleClick={() => onOpen(w.path)}
                   >
-                    <GitFork size={13} className="side-icon" />
+                    <TreePine size={13} className="side-icon" />
                     <span className="side-label">{w.branch ?? `detached ${w.head.slice(0, 7)}`}</span>
                     {w.locked && <span className="side-state">locked</span>}
                   </button>
@@ -212,7 +212,7 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
       )}
       {showLfs && (
         <section id="side-sec-lfs" className="side-section">
-          {head("lfs", <FileStack size={14} />, "Git LFS", lfs.patterns.length)}
+          {head("lfs", <FileStack size={16} />, "Git LFS", lfs.patterns.length)}
           {open.lfs && (
             <ul>
               {lfs.patterns.map((p) => (

@@ -61,6 +61,12 @@ interface ToolbarProps {
 export function FileViewToolbar({ view, setView, sort, setSort, onCommand, children }: ToolbarProps) {
   return (
     <div className="files-toolbar">
+      <IconButton
+        icon={sort === "path" ? ArrowDownAZ : ListFilter}
+        label={sort === "path" ? "Sorted by path: sort by status instead" : "Sorted by status: sort by path instead"}
+        size="sm"
+        onClick={() => setSort(sort === "path" ? "status" : "path")}
+      />
       <Segmented
         label="File view"
         value={view}
@@ -72,12 +78,6 @@ export function FileViewToolbar({ view, setView, sort, setSort, onCommand, child
       />
       {children}
       <span className="files-toolbar-end">
-        <IconButton
-          icon={sort === "path" ? ArrowDownAZ : ListFilter}
-          label={sort === "path" ? "Sorted by path: sort by status instead" : "Sorted by status: sort by path instead"}
-          size="sm"
-          onClick={() => setSort(sort === "path" ? "status" : "path")}
-        />
         {view === "tree" && (
           <>
             <IconButton icon={ChevronsUpDown} label="Expand all" size="sm" onClick={() => onCommand("expand")} />
