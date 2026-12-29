@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Cloud, GitCommitVertical, Laptop } from "lucide-react";
+import { Cloud, Filter, GitCommitVertical, Laptop, Settings2 } from "lucide-react";
 import type { CommitStore } from "./commitStore";
 import {
   type Badge,
@@ -14,29 +14,45 @@ import type { RefInfo } from "./ipc";
 import { absoluteTime, avatarColor, initials, relativeTime } from "./lib/format";
 import { describeCommit, describeWip, mirroredRows } from "./lib/graphA11y";
 import { scrollMap } from "./lib/scrollMap";
+import { CHIP_FILL, HEAD_FILL, inkOn, mix, rgba } from "./lib/color";
 import { avatarImage, ownerImage, subscribeAvatars } from "./lib/avatars";
-import { Avatar, EmptyState, Skeleton, Splitter } from "./ui";
+import { Avatar, EmptyState, Menu, type MenuItem, Skeleton, Splitter } from "./ui";
+import { useT } from "./i18n";
+import { usePref } from "./lib/prefs";
+import { KEYS } from "./settings/keys";
 
 const LANE_W = 22;
 const PAD = 12;
 const MAX_GRAPH_LANES = 12;
+/** The narrowest the message column gets before the author and date columns give way. */
+const MIN_MESSAGE_W = 150;
 /** Merge commits are small solid dots; every other commit is an avatar disc. */
 const NODE_R = 5.5;
 const AVATAR_R = 10;
-const CHIP_H = 18;
+const CHIP_H = 22;
 const AVATAR_D = 18;
 /** Gap kept between the ref column's text and its edge. */
 const REF_PAD = 8;
-const ICON = 12;
+const ICON = 14;
 /** Space above and below each row's colour band. */
-const BAND_GAP = 3;
+const BAND_GAP = 2;
+/** The bright edge that closes a band, just before the message. */
+const BAND_EDGE = 3;
+/** Radius of the corner where a line turns from its lane towards a commit. */
+const CORNER = 8;
 
 // Icon outlines from the lucide set (24x24), painted straight onto the canvas.
 const PATH_LAPTOP = new Path2D(
   "M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16",
 );
 const PATH_CLOUD = new Path2D("M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z");
+const PATH_TAG = new Path2D(
+  "M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42zM7.5 7.5h.01",
+);
 const PATH_CHECK = new Path2D("M20 6 9 17l-5-5");
+const PATH_PENCIL = new Path2D("M4 20l1-5L16 4l4 4L9 19zM14 6l4 4");
+const PATH_PLUS = new Path2D("M12 5v14M5 12h14");
+const PATH_MINUS = new Path2D("M5 12h14");
 
 function icon(ctx: CanvasRenderingContext2D, path: Path2D, x: number, y: number, color: string) {
   const k = ICON / 24;
@@ -52,13 +68,6 @@ function icon(ctx: CanvasRenderingContext2D, path: Path2D, x: number, y: number,
   ctx.restore();
 }
 
-/** `#rrggbb` plus an alpha as an `rgba()` string (the lane tokens are plain hex). */
-function rgba(hex: string, alpha: number): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return hex;
-  const n = parseInt(m[1], 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
-}
 const TOOLTIP_DELAY_MS = 450;
 const EDGE_SCROLL_ZONE = 28;
 const EDGE_SCROLL_STEP = 14;
@@ -75,14 +84,13 @@ interface Palette {
   accent: string;
   hover: string;
   selected: string;
-  wip: string;
-  head: string;
-  branch: string;
-  remote: string;
-  tag: string;
-  onChip: string;
+  selectedText: string;
+  selectedEdge: string;
   add: string;
+  mod: string;
   del: string;
+  inset: string;
+  borderStrong: string;
   font: string;
 }
 
@@ -91,7 +99,9 @@ function readPalette(): Palette {
   const v = (name: string) => css.getPropertyValue(name).trim();
   return {
     lanes: Array.from({ length: LANE_COUNT }, (_, i) => v(`--lane-${i}`)),
-    bg: v("--surface-1"),
+    bg: v("--graph-bg"),
+    inset: v("--surface-inset"),
+    borderStrong: v("--border-strong"),
     text: v("--text"),
     dim: v("--text-dim"),
     faint: v("--text-faint"),
@@ -99,27 +109,43 @@ function readPalette(): Palette {
     accent: v("--accent"),
     hover: v("--graph-hover"),
     selected: v("--graph-selected"),
-    wip: v("--graph-wip"),
-    head: v("--ref-head"),
-    branch: v("--ref-branch"),
-    remote: v("--ref-remote"),
-    tag: v("--ref-tag"),
-    onChip: v("--ref-text-on"),
+    selectedText: v("--graph-selected-text") || "#fff",
+    selectedEdge: v("--graph-selected-edge") || v("--accent"),
     add: v("--st-add"),
+    mod: v("--st-mod"),
     del: v("--st-del"),
     font: v("--font-ui"),
   };
 }
 
+/** `text` cut to fit `maxW` pixels in the current font, ending with an ellipsis when it had to be shortened. */
+function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
+  if (maxW <= 0) return "";
+  if (ctx.measureText(text).width <= maxW) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ctx.measureText(`${text.slice(0, mid).trimEnd()}…`).width <= maxW) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo === 0 ? "…" : `${text.slice(0, lo).trimEnd()}…`;
+}
+
 function line(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
   ctx.beginPath();
   ctx.moveTo(x0, y0);
-  if (x0 === x1) {
-    ctx.lineTo(x1, y1);
-  } else {
-    const my = (y0 + y1) / 2;
-    ctx.bezierCurveTo(x0, my, x1, my, x1, y1);
-  }
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+}
+
+/** A lane's line from the row's edge (`edgeY`) to a commit: straight down the lane, one rounded corner, straight across. */
+function elbow(ctx: CanvasRenderingContext2D, laneX: number, edgeY: number, nodeX: number, nodeY: number) {
+  if (laneX === nodeX) return line(ctx, laneX, edgeY, nodeX, nodeY);
+  ctx.beginPath();
+  ctx.moveTo(laneX, edgeY);
+  ctx.arcTo(laneX, nodeY, nodeX, nodeY, Math.min(CORNER, Math.abs(nodeX - laneX), Math.abs(nodeY - edgeY)));
+  ctx.lineTo(nodeX, nodeY);
   ctx.stroke();
 }
 
@@ -127,6 +153,10 @@ export interface WipSummary {
   files: number;
   additions: number;
   deletions: number;
+  /** Changed files by kind, for the counters on the working-tree row. */
+  added: number;
+  modified: number;
+  deleted: number;
 }
 
 interface Props {
@@ -168,6 +198,8 @@ interface Props {
   showDate: boolean;
   ghost: boolean;
   bands: boolean;
+  /** Asks for the name of a new branch, in the branch column of the commit it starts from. */
+  naming: { onCreate: (name: string) => void; onCancel: () => void } | null;
   onResizeRefs: (w: number) => void;
   onResizeAuthor: (w: number) => void;
   onResizeDate: (w: number) => void;
@@ -215,21 +247,35 @@ export function GraphCanvas({
   showDate,
   ghost: showGhost,
   bands: showBands,
+  naming,
   onResizeRefs,
   onResizeAuthor,
   onResizeDate,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const nameBox = useRef<HTMLFormElement>(null);
   const size = useRef({ w: 800, h: 600 });
   const [viewH, setViewH] = useState(600);
   const [scrollbarW, setScrollbarW] = useState(0);
+  const [paneW, setPaneW] = useState(0);
   const [graphW, setGraphW] = useState(PAD * 2 + LANE_W);
   // The rows on screen, so the same rows can be offered to screen readers as a list (see below).
   const [win, setWin] = useState({ first: 0, last: 0 });
   const raf = useRef(0);
   const palette = useRef<Palette | null>(null);
   const hover = useRef<number | null>(null);
+
+  const t = useT();
+  const [showAvatars] = usePref<boolean>(KEYS.graphAvatars, false);
+  const [, setShowRefsPref] = usePref<boolean>(KEYS.graphRefs, true);
+  const [, setShowAuthorPref] = usePref<boolean>(KEYS.graphAuthor, true);
+  const [, setShowDatePref] = usePref<boolean>(KEYS.graphDate, true);
+  const [colMenu, setColMenu] = useState<{ x: number; y: number } | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [authorQuery, setAuthorQuery] = useState("");
+  const authorNeedle = authorQuery.trim().toLowerCase();
+  const filterInput = useRef<HTMLInputElement>(null);
 
   const offset = wip ? 1 : 0;
   // A very long list outgrows what a browser can scroll: the scroll bar is stretched (see scrollMap),
@@ -238,10 +284,22 @@ export function GraphCanvas({
   // Everything the draw loop needs, kept in a ref so `draw` stays stable between renders.
   // A hidden column has no width: the others close up around it.
   const refsEff = showRefs ? refsW : 0;
-  const authEff = showAuthor ? authorW : 0;
-  const dateEff = showDate ? dateW : 0;
-  const latest = useRef({ count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale });
-  latest.current = { count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale };
+  // The message keeps at least MIN_MESSAGE_W on a narrow pane: the author column gives way first,
+  // then the date, and below their minimums the author column is left out.
+  let authEff = showAuthor ? authorW : 0;
+  let dateEff = showDate ? dateW : 0;
+  if (paneW > 0) {
+    let over = authEff + dateEff - (paneW - refsEff - graphW - MIN_MESSAGE_W);
+    const cutA = over > 0 && authEff ? Math.min(over, Math.max(0, authEff - 90)) : 0;
+    authEff -= cutA;
+    over -= cutA;
+    const cutD = over > 0 && dateEff ? Math.min(over, Math.max(0, dateEff - 135)) : 0;
+    dateEff -= cutD;
+    over -= cutD;
+    if (over > 0) authEff = 0;
+  }
+  const latest = useRef({ authorQuery: authorNeedle, showAvatars, count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale });
+  latest.current = { authorQuery: authorNeedle, showAvatars, count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale };
 
   /** The scroll position in list pixels (a real one, times the stretch). */
   const listTop = () => (scroller.current?.scrollTop ?? 0) * latest.current.scale;
@@ -281,6 +339,7 @@ export function GraphCanvas({
     const authW = latest.current.authorW;
     const datW = latest.current.dateW;
     const base = latest.current.refsW;
+    const needle = latest.current.authorQuery;
     const absolute = latest.current.dateStyle === "absolute";
     const laneX = (ln: number) => base + PAD + ln * LANE_W + LANE_W / 2;
     const top = sc.scrollTop * latest.current.scale;
@@ -291,6 +350,13 @@ export function GraphCanvas({
     const gW = PAD * 2 + Math.min(store.maxLanes, MAX_GRAPH_LANES) * LANE_W;
     const now = Date.now();
     const yOf = (display: number) => display * ROW_H - top;
+    if (nameBox.current && latest.current.headRow !== null) {
+      nameBox.current.style.transform = `translateY(${yOf(latest.current.headRow + off)}px)`;
+    }
+
+    // The working-tree row belongs to HEAD's lane.
+    const headLane = headIdx !== null ? (store.rows[headIdx]?.graph.lane ?? 0) : 0;
+    const headColor = headIdx !== null ? (store.rows[headIdx]?.graph.color ?? 0) : 0;
 
     // Pass 0: each commit gets a band in its branch colour that starts at its avatar and ends where
     // the message begins, with a small gap above and below so neighbouring rows stay separate.
@@ -300,22 +366,42 @@ export function GraphCanvas({
       const x0 = laneX(row.graph.lane);
       const x1 = base + gW;
       if (x1 <= x0) continue;
-      ctx.fillStyle = rgba(lane(row.graph.color), 0.3);
+      ctx.fillStyle = rgba(lane(row.graph.color), 0.13);
       ctx.fillRect(x0, yOf(d) + BAND_GAP, x1 - x0, ROW_H - BAND_GAP * 2);
     }
 
-    // Pass 1: row backgrounds (hover and selection).
+    // Pass 1: row backgrounds (hover and selection). With bands on, the selection fills the text
+    // columns and brightens the row's band, which already reaches back to the commit.
     const selDisplay = sel === "wip" ? 0 : sel === null ? null : sel + off;
+    const isSel = (d: number) => d === selDisplay || (d >= off && latest.current.picked.has(d - off));
     for (let d = firstDisplay; d <= lastDisplay; d++) {
       if (d === selDisplay || (d >= off && latest.current.picked.has(d - off))) {
-        ctx.fillStyle = pal.selected;
-        ctx.fillRect(0, yOf(d), w, ROW_H);
-        ctx.fillStyle = pal.accent;
-        ctx.fillRect(0, yOf(d), 2, ROW_H);
+        const x1 = base + gW;
+        const color = d < off ? headColor : store.rows[d - off]?.graph.color;
+        const ln = d < off ? headLane : store.rows[d - off]?.graph.lane;
+        if (latest.current.bands && color !== undefined && ln !== undefined) {
+          ctx.fillStyle = rgba(lane(color), 0.45);
+          ctx.fillRect(laneX(ln), yOf(d) + BAND_GAP, x1 - laneX(ln), ROW_H - BAND_GAP * 2);
+          ctx.fillStyle = pal.selected;
+          ctx.fillRect(x1, yOf(d) + BAND_GAP, w - x1, ROW_H - BAND_GAP * 2);
+        } else {
+          ctx.fillStyle = pal.selected;
+          ctx.fillRect(0, yOf(d), w, ROW_H);
+          ctx.fillStyle = pal.selectedEdge;
+          ctx.fillRect(0, yOf(d), 2, ROW_H);
+        }
       } else if (d === hover.current) {
         ctx.fillStyle = pal.hover;
         ctx.fillRect(0, yOf(d), w, ROW_H);
       }
+    }
+
+    // Every band ends in a bright edge in its own colour, on selected rows too.
+    for (let d = Math.max(firstDisplay, off); latest.current.bands && d <= lastDisplay; d++) {
+      const row = store.rows[d - off];
+      if (!row) break;
+      ctx.fillStyle = lane(row.graph.color);
+      ctx.fillRect(base + gW - BAND_EDGE, yOf(d) + BAND_GAP, BAND_EDGE, ROW_H - BAND_GAP * 2);
     }
 
     // Column dividers.
@@ -327,7 +413,7 @@ export function GraphCanvas({
 
     // Where each visible row's ref chips sit in the left column; drawn in pass 3, but the
     // connector from the last chip to the node is part of the graph and is drawn here.
-    ctx.font = `600 11px ${pal.font}`;
+    ctx.font = `12.5px ${pal.font}`;
     const chipLayouts = new Map<number, ChipLayout>();
     for (let d = Math.max(firstDisplay, off); d <= lastDisplay; d++) {
       const row = store.rows[d - off];
@@ -352,11 +438,10 @@ export function GraphCanvas({
 
     // The working-tree row hangs off HEAD's lane with a dashed connector.
     if (wipInfo && firstDisplay === 0) {
-      const headLane = headIdx !== null ? (store.rows[headIdx]?.graph.lane ?? 0) : 0;
       const x = laneX(headLane);
       const cy = yOf(0) + ROW_H / 2;
       const toY = headIdx !== null ? yOf(headIdx + off) + ROW_H / 2 : cy + ROW_H;
-      ctx.strokeStyle = pal.wip;
+      ctx.strokeStyle = lane(headColor);
       ctx.setLineDash([3, 4]);
       ctx.lineCap = "butt";
       line(ctx, x, cy, x, Math.min(toY, h + ROW_H));
@@ -366,8 +451,8 @@ export function GraphCanvas({
       ctx.arc(x, cy, AVATAR_R - 1, 0, Math.PI * 2);
       ctx.fillStyle = pal.bg;
       ctx.fill();
-      ctx.setLineDash([2.5, 2.5]);
-      ctx.lineWidth = 1.75;
+      ctx.setLineDash([3, 2.5]);
+      ctx.lineWidth = 2;
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineWidth = 2;
@@ -388,35 +473,27 @@ export function GraphCanvas({
       }
       for (const [ln, c] of g.incoming) {
         ctx.strokeStyle = lane(c);
-        line(ctx, laneX(ln), y, nx, cy);
+        elbow(ctx, laneX(ln), y, nx, cy);
       }
       for (const [ln, c] of g.outgoing) {
         ctx.strokeStyle = lane(c);
-        line(ctx, nx, cy, laneX(ln), y + ROW_H);
+        elbow(ctx, laneX(ln), y + ROW_H, nx, cy);
       }
 
       // A line from the ref chips to the node ties the label to its commit.
       const layout = chipLayouts.get(d);
       if (layout && layout.items.length > 0) {
         ctx.strokeStyle = lane(g.color);
-        ctx.globalAlpha = 0.55;
-        ctx.lineWidth = 1.5;
-        line(ctx, REF_PAD + layout.end + 3, cy, nx, cy);
+        const current = layout.items[0].chip.kind === "head";
+        ctx.globalAlpha = current ? 1 : 0.45;
+        ctx.lineWidth = current ? 2 : 1;
+        line(ctx, REF_PAD + layout.end, cy, nx, cy);
         ctx.globalAlpha = 1;
         ctx.lineWidth = 2;
       }
 
       const merge = row.parents.length > 1;
       const radius = merge ? NODE_R : AVATAR_R;
-      const isHead = r === headIdx;
-      if (isHead) {
-        ctx.beginPath();
-        ctx.arc(nx, cy, radius + 4, 0, Math.PI * 2);
-        ctx.strokeStyle = pal.head;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.lineWidth = 2;
-      }
       // A background-colored halo separates the node from the lines running through it.
       ctx.beginPath();
       ctx.arc(nx, cy, radius + 1.5, 0, Math.PI * 2);
@@ -472,26 +549,31 @@ export function GraphCanvas({
       const cy = yOf(d) + ROW_H / 2;
 
       if (d < off && wipInfo) {
-        ctx.font = `600 13px ${pal.font}`;
+        // Looks like the message box it stands for: the commit message is written by selecting the row.
+        const boxW = Math.max(60, Math.min(260, messageRight - messageLeft - 90));
+        ctx.beginPath();
+        ctx.roundRect(messageLeft, cy - 10, boxW, 20, 3);
+        ctx.fillStyle = pal.inset;
+        ctx.fill();
+        ctx.strokeStyle = pal.borderStrong;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.font = `13px ${pal.font}`;
         ctx.textAlign = "left";
-        ctx.fillStyle = pal.text;
-        const label = "Working tree";
-        ctx.fillText(label, messageLeft, cy);
-        let x = messageLeft + ctx.measureText(label).width + 10;
-        ctx.font = `12px ${pal.font}`;
         ctx.fillStyle = pal.dim;
-        const files = `${wipInfo.files} changed file${wipInfo.files === 1 ? "" : "s"}`;
-        ctx.fillText(files, x, cy);
-        x += ctx.measureText(files).width + 10;
-        if (wipInfo.additions > 0) {
-          const t = `+${wipInfo.additions}`;
-          ctx.fillStyle = pal.add;
-          ctx.fillText(t, x, cy);
-          x += ctx.measureText(t).width + 6;
-        }
-        if (wipInfo.deletions > 0) {
-          ctx.fillStyle = pal.del;
-          ctx.fillText(`−${wipInfo.deletions}`, x, cy);
+        ctx.fillText("// WIP", messageLeft + 8, cy + 0.5);
+        let x = messageLeft + boxW + 12;
+        for (const [n, shape, color] of [
+          [wipInfo.modified, PATH_PENCIL, pal.mod],
+          [wipInfo.added, PATH_PLUS, pal.add],
+          [wipInfo.deleted, PATH_MINUS, pal.del],
+        ] as const) {
+          if (n <= 0) continue;
+          icon(ctx, shape, x, cy - ICON / 2, d === selDisplay ? pal.selectedText : color);
+          x += ICON + 4;
+          ctx.fillStyle = d === selDisplay ? pal.selectedText : pal.text;
+          ctx.fillText(String(n), x, cy + 0.5);
+          x += ctx.measureText(String(n)).width + 9;
         }
         continue;
       }
@@ -503,65 +585,57 @@ export function GraphCanvas({
       // Date
       if (datW > 0) {
         ctx.font = `12px ${pal.font}`;
-        ctx.fillStyle = pal.faint;
-        ctx.textAlign = "right";
+        ctx.fillStyle = isSel(d) ? pal.selectedText : pal.faint;
+        ctx.textAlign = "left";
         const stamp = absolute ? absoluteTime(row.time) : relativeTime(row.time, now);
-        clipped(w - datW, datW, d, () => ctx.fillText(stamp, w - 12, cy));
+        clipped(w - datW, datW, d, () => ctx.fillText(stamp, w - datW + 12, cy));
       }
 
-      // Author: avatar + name
+      // Author: the name in muted text; the picture only when the preference asks for it.
       if (authW > 0) {
-      ctx.textAlign = "left";
-      const authorPicture = avatarImage(row.author_email, row.oid);
-      ctx.beginPath();
-      ctx.arc(authorX + 12 + AVATAR_D / 2, cy, AVATAR_D / 2, 0, Math.PI * 2);
-      ctx.fillStyle = avatarColor(row.author);
-      ctx.fill();
-      if (authorPicture) {
-        ctx.save();
-        ctx.clip();
-        ctx.drawImage(authorPicture, authorX + 12, cy - AVATAR_D / 2, AVATAR_D, AVATAR_D);
-        ctx.restore();
-      } else {
-        ctx.font = `700 9px ${pal.font}`;
-        ctx.fillStyle = "#fff";
-        ctx.textAlign = "center";
-        ctx.fillText(initials(row.author), authorX + 12 + AVATAR_D / 2, cy + 0.5);
-      }
-      ctx.textAlign = "left";
-      ctx.font = `12px ${pal.font}`;
-      ctx.fillStyle = pal.dim;
-      const nameX = authorX + 12 + AVATAR_D + 7;
-      clipped(nameX, w - datW - nameX - 6, d, () => ctx.fillText(row.author, nameX, cy));
+        ctx.textAlign = "left";
+        let nameX = authorX + 12;
+        if (latest.current.showAvatars) {
+          const authorPicture = avatarImage(row.author_email, row.oid);
+          ctx.beginPath();
+          ctx.arc(nameX + AVATAR_D / 2, cy, AVATAR_D / 2, 0, Math.PI * 2);
+          ctx.fillStyle = avatarColor(row.author);
+          ctx.fill();
+          if (authorPicture) {
+            ctx.save();
+            ctx.clip();
+            ctx.drawImage(authorPicture, nameX, cy - AVATAR_D / 2, AVATAR_D, AVATAR_D);
+            ctx.restore();
+          } else {
+            ctx.font = `700 9px ${pal.font}`;
+            ctx.fillStyle = "#fff";
+            ctx.textAlign = "center";
+            ctx.fillText(initials(row.author), nameX + AVATAR_D / 2, cy + 0.5);
+          }
+          ctx.textAlign = "left";
+          nameX += AVATAR_D + 7;
+        }
+        ctx.font = `12px ${pal.font}`;
+        ctx.fillStyle = isSel(d) ? pal.selectedText : pal.faint;
+        ctx.fillText(fit(ctx, row.author, w - datW - nameX - 8), nameX, cy);
       }
 
       // Ref chips live in their own column on the left.
       const layout = chipLayouts.get(d);
       const rowBadges: Badge[] = [];
       if (layout) {
-        ctx.font = `600 11px ${pal.font}`;
+        ctx.font = `12.5px ${pal.font}`;
         const laneColor = lane(row.graph.color);
         if (layout.ghost) ctx.globalAlpha = 0.5;
         for (const it of layout.items) {
           const x = REF_PAD + it.x;
           const head = it.chip.kind === "head";
-          const tag = it.chip.kind === "tag";
-          const accent = tag ? pal.tag : laneColor;
+          const fill = mix(laneColor, pal.bg, head ? HEAD_FILL : CHIP_FILL);
+          const ink = inkOn(fill);
           ctx.beginPath();
-          ctx.roundRect(x, cy - CHIP_H / 2, it.w, CHIP_H, 5);
-          let ink: string;
-          if (head) {
-            ctx.fillStyle = pal.head;
-            ctx.fill();
-            ink = pal.onChip;
-          } else {
-            ctx.fillStyle = rgba(accent, 0.24);
-            ctx.fill();
-            ctx.strokeStyle = rgba(accent, 0.7);
-            ctx.lineWidth = 1;
-            ctx.stroke();
-            ink = pal.text;
-          }
+          ctx.roundRect(x, cy - CHIP_H / 2, it.w, CHIP_H, 2);
+          ctx.fillStyle = fill;
+          ctx.fill();
           let tx = x + 6;
           if (head) {
             icon(ctx, PATH_CHECK, tx, cy - ICON / 2, ink);
@@ -570,40 +644,50 @@ export function GraphCanvas({
           ctx.fillStyle = ink;
           ctx.textAlign = "left";
           ctx.fillText(it.label, tx, cy + 0.5);
-          tx += ctx.measureText(it.label).width + 5;
-          // A laptop means the branch exists on this computer; a cloud, on a remote.
-          if (it.chip.local) {
-            icon(ctx, PATH_LAPTOP, tx, cy - ICON / 2, ink);
-            tx += ICON + 3;
-          }
+          // At the right end, where it lives: a cloud (or the owner's picture) for a remote, a laptop for this computer.
+          let ix = x + it.w - 5 - ICON;
           if (it.chip.remotes.length > 0) {
             const owner = ownerImage();
             if (owner) {
               ctx.save();
               ctx.beginPath();
-              ctx.arc(tx + ICON / 2, cy, ICON / 2, 0, Math.PI * 2);
+              ctx.roundRect(ix, cy - ICON / 2, ICON, ICON, 1);
               ctx.clip();
-              ctx.drawImage(owner, tx, cy - ICON / 2, ICON, ICON);
+              ctx.drawImage(owner, ix, cy - ICON / 2, ICON, ICON);
               ctx.restore();
             } else {
-              icon(ctx, PATH_CLOUD, tx, cy - ICON / 2, ink);
+              icon(ctx, PATH_CLOUD, ix, cy - ICON / 2, ink);
             }
+            ix -= ICON + 3;
           }
+          if (it.chip.local) icon(ctx, PATH_LAPTOP, ix, cy - ICON / 2, ink);
+          else if (it.chip.kind === "tag") icon(ctx, PATH_TAG, ix, cy - ICON / 2, ink);
           if (!layout.ghost) rowBadges.push({ ref: it.chip.ref, x, w: it.w });
         }
         ctx.globalAlpha = 1;
         if (layout.more > 0) {
-          ctx.fillStyle = pal.faint;
-          ctx.textAlign = "left";
-          ctx.fillText(`+${layout.more}`, REF_PAD + layout.end + 6, cy + 0.5);
+          const fill = mix(laneColor, pal.bg, CHIP_FILL);
+          ctx.beginPath();
+          ctx.roundRect(base - REF_PAD - MORE_W, cy - CHIP_H / 2, MORE_W, CHIP_H, 2);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.fillStyle = inkOn(fill);
+          ctx.textAlign = "center";
+          ctx.fillText(`+${layout.more}`, base - REF_PAD - MORE_W / 2, cy + 0.5);
         }
       }
       if (rowBadges.length) badges.current.set(r, rowBadges);
 
-      ctx.font = `${d === selDisplay ? "700 " : ""}13px ${pal.font}`;
-      ctx.fillStyle = d === selDisplay || row.parents.length <= 1 ? pal.text : pal.dim;
+      ctx.font = `13px ${pal.font}`;
+      ctx.fillStyle = isSel(d) ? pal.selectedText : pal.text;
       ctx.textAlign = "left";
-      clipped(messageLeft, messageRight - messageLeft, d, () => ctx.fillText(row.summary, messageLeft, cy));
+      ctx.fillText(fit(ctx, row.summary, messageRight - messageLeft), messageLeft, cy);
+
+      // An author filter dims every commit by somebody else.
+      if (needle && !isSel(d) && !row.author.toLowerCase().includes(needle) && !row.author_email.toLowerCase().includes(needle)) {
+        ctx.fillStyle = rgba(pal.bg, 0.62);
+        ctx.fillRect(0, yOf(d), w, ROW_H);
+      }
     }
   }, [store]);
 
@@ -617,6 +701,7 @@ export function GraphCanvas({
     const measure = () => {
       size.current = { w: sc.clientWidth, h: sc.clientHeight };
       setViewH(sc.clientHeight);
+      setPaneW(sc.clientWidth);
       setScrollbarW(sc.offsetWidth - sc.clientWidth);
       if (canvas.current) {
         canvas.current.style.width = `${sc.clientWidth}px`;
@@ -648,7 +733,7 @@ export function GraphCanvas({
     setGraphW(PAD * 2 + Math.min(store.maxLanes, MAX_GRAPH_LANES) * LANE_W);
   }, [count, store]);
 
-  useEffect(schedule, [count, selected, picked, wip, headRow, headBranch, refKinds, refsEff, authEff, dateEff, dateStyle, showGhost, showBands, schedule]);
+  useEffect(schedule, [count, selected, picked, wip, headRow, headBranch, refKinds, refsEff, authEff, dateEff, dateStyle, showGhost, showBands, showAvatars, authorNeedle, schedule]);
 
   // Keep the selected row visible (keyboard navigation).
   useEffect(() => {
@@ -860,7 +945,7 @@ export function GraphCanvas({
       <div className="graph-header" style={{ paddingRight: scrollbarW }}>
         {showRefs && (
           <div className="gh-cell gh-refs" style={{ width: refsW }}>
-            Branch / tag
+            {t("graph.colRefs")}
             <Splitter
               orientation="vertical"
               label="Resize branch and tag column"
@@ -873,11 +958,11 @@ export function GraphCanvas({
           </div>
         )}
         <div className="gh-cell" style={{ width: graphW }}>
-          Graph
+          {t("graph.colGraph")}
         </div>
-        <div className="gh-cell gh-grow">Message</div>
-        {showAuthor && (
-          <div className="gh-cell gh-resizable" style={{ width: authorW }}>
+        <div className="gh-cell gh-grow">{t("graph.colMessage")}</div>
+        {authEff > 0 && (
+          <div className="gh-cell gh-resizable" style={{ width: authEff }}>
             <Splitter
               orientation="vertical"
               label="Resize author column"
@@ -888,25 +973,95 @@ export function GraphCanvas({
               invert
               onChange={onResizeAuthor}
             />
-            Author
+            <span className="gh-label">{t("graph.colAuthor")}</span>
+            <button
+              type="button"
+              className={authorNeedle ? "gh-btn active" : "gh-btn"}
+              aria-label={t("graph.filterAuthor")}
+              aria-expanded={filterOpen}
+              title={t("graph.filterAuthor")}
+              onClick={() => {
+                setFilterOpen((o) => !o);
+                window.setTimeout(() => filterInput.current?.focus(), 0);
+              }}
+            >
+              <Filter size={11} strokeWidth={2.2} />
+            </button>
           </div>
         )}
-        {showDate && (
-          <div className="gh-cell gh-resizable" style={{ width: dateW }}>
+        {dateEff > 0 && (
+          <div className="gh-cell gh-resizable" style={{ width: dateEff, paddingRight: 30 }}>
             <Splitter
               orientation="vertical"
               label="Resize date column"
               value={dateW}
               min={64}
               max={240}
-              reset={150}
+              reset={180}
               invert
               onChange={onResizeDate}
             />
-            Date / time
+            <span className="gh-label">{t("graph.colDate")}</span>
           </div>
         )}
+        <button
+          type="button"
+          className="gh-btn gh-gear"
+          style={{ right: scrollbarW + 4 }}
+          aria-label={t("graph.columns")}
+          aria-haspopup="menu"
+          title={t("graph.columns")}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setColMenu({ x: r.right, y: r.bottom + 4 });
+          }}
+        >
+          <Settings2 size={13} strokeWidth={2} />
+        </button>
       </div>
+      {colMenu && (
+        <Menu
+          x={colMenu.x}
+          y={colMenu.y}
+          alignRight
+          items={
+            [
+              { id: "refs", label: t("graph.colRefsOption"), checked: showRefs },
+              { id: "author", label: t("graph.colAuthorOption"), checked: showAuthor },
+              { id: "date", label: t("graph.colDateOption"), checked: showDate },
+            ] satisfies MenuItem[]
+          }
+          onPick={(id) => {
+            if (id === "refs") setShowRefsPref(!showRefs);
+            else if (id === "author") setShowAuthorPref(!showAuthor);
+            else if (id === "date") setShowDatePref(!showDate);
+          }}
+          onClose={() => setColMenu(null)}
+        />
+      )}
+      {filterOpen && authEff > 0 && (
+        <div className="gh-filter" style={{ right: scrollbarW + dateEff + 6 }}>
+          <input
+            ref={filterInput}
+            type="text"
+            value={authorQuery}
+            placeholder={t("graph.filterPlaceholder")}
+            aria-label={t("graph.filterAuthor")}
+            onChange={(e) => setAuthorQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setFilterOpen(false);
+              }
+            }}
+          />
+          {authorQuery && (
+            <button type="button" className="gh-btn" aria-label={t("graph.filterClear")} onClick={() => setAuthorQuery("")}>
+              ×
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="graph-body">
         <div
@@ -938,7 +1093,7 @@ export function GraphCanvas({
           {mirroredRows(win.first, win.last, selected === "wip" ? 0 : selected === null ? null : selected + offset, count + offset).map((d) => {
             if (d < offset) {
               return (
-                <div key="wip" id="gc-wip" role="option" aria-selected={selected === "wip"} aria-posinset={1} aria-setsize={count + offset} className="sr-only">
+                <div key="wip" id="gc-wip" role="option" aria-selected={selected === "wip"} aria-posinset={1} aria-setsize={count + offset} aria-label={describeWip(wip?.files ?? 0)} className="sr-only">
                   {describeWip(wip?.files ?? 0)}
                 </div>
               );
@@ -974,7 +1129,38 @@ export function GraphCanvas({
           </div>
         )}
         {!loading && count === 0 && (
-          <EmptyState icon={GitCommitVertical} title="No commits yet" hint="Make your first commit from the Changes tab." />
+          <EmptyState icon={GitCommitVertical} title="No commits yet" hint="Make your first commit from the working-tree row." />
+        )}
+
+        {naming && headRow !== null && (
+          <form
+            className="branch-name"
+            // The first position comes from the next drawing, which knows how far the list is scrolled.
+            ref={(el) => {
+              nameBox.current = el;
+              if (el) schedule();
+            }}
+            style={{ width: Math.max(refsW, 180) }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = String(new FormData(e.currentTarget).get("name") ?? "").trim();
+              if (name) naming.onCreate(name);
+            }}
+          >
+            <input
+              name="name"
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              aria-label={t("graph.branchName")}
+              placeholder={t("graph.branchNamePlaceholder")}
+              onBlur={naming.onCancel}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape") naming.onCancel();
+              }}
+            />
+          </form>
         )}
 
         {/* Interactive feedback lives in the DOM, above the canvas, and never takes pointer events. */}
@@ -1056,7 +1242,7 @@ interface Chip {
 /**
  * One chip per branch name: a local branch and its remote copies (`main`, `origin/main`) share a
  * chip that shows a laptop and/or a cloud. The checked-out branch absorbs the separate "HEAD"
- * token and is drawn green; a detached HEAD keeps its own chip. `origin/HEAD` is noise and is
+ * token and is drawn brighter; a detached HEAD keeps its own chip. `origin/HEAD` is noise and is
  * dropped. Order: checked out, local, remote-only, tags.
  */
 function chipsFor(
@@ -1132,33 +1318,34 @@ interface ChipLayout {
 }
 
 /** Width a chip needs besides its label: padding, the check mark, and one icon per place it lives. */
-const chipExtras = (c: Chip) =>
-  12 + (c.kind === "head" ? ICON + 3 : 0) + (c.local ? ICON + 3 : 0) + (c.remotes.length > 0 ? ICON + 3 : 0) + (c.local || c.remotes.length ? 2 : 0);
+const chipExtras = (c: Chip) => {
+  const icons = (c.local || c.kind === "tag" ? 1 : 0) + (c.remotes.length > 0 ? 1 : 0);
+  return 12 + (c.kind === "head" ? ICON + 3 : 0) + icons * (ICON + 3) + (icons ? 4 : 0);
+};
+
+/** The "+N" chip that stands for the labels without room. */
+const MORE_W = 28;
+const CHIP_GAP = 3;
 
 /**
  * Lays chips out left to right inside `maxW`. The first chip is always shown, shortened with an
- * ellipsis if it alone is too wide; the rest are dropped into a "+N" count.
+ * ellipsis if it alone is too wide; the rest are dropped into a "+N" chip. The last one is stretched,
+ * so that the labels of all rows end at the same place.
  */
 function layoutChips(ctx: CanvasRenderingContext2D, chips: Chip[], maxW: number): ChipLayout {
   const items: ChipLayout["items"] = [];
   let x = 0;
-  const reserve = 26;
   for (const chip of chips) {
-    let label = chip.label;
-    const extras = chipExtras(chip);
-    let w = ctx.measureText(label).width + extras;
-    const limit = maxW - (chips.length > 1 ? reserve : 0);
-    if (items.length === 0 && w > limit) {
-      const room = Math.max(24, limit) - extras;
-      while (label.length > 1 && ctx.measureText(`${label}…`).width > room) label = label.slice(0, -1);
-      label = `${label}…`;
-      w = ctx.measureText(label).width + extras;
-    }
     const more = chips.length - items.length - 1;
-    if (items.length > 0 && x + w > maxW - (more > 0 ? reserve : 0)) break;
-    items.push({ chip, x, w, label });
-    x += w + 4;
+    const room = maxW - x - (more > 0 ? MORE_W + CHIP_GAP : 0);
+    const extras = chipExtras(chip);
+    const w = ctx.measureText(chip.label).width + extras;
+    if (items.length > 0 && w > room) break;
+    items.push({ chip, x, w: Math.min(w, room), label: fit(ctx, chip.label, room - extras) });
+    x += w + CHIP_GAP;
   }
+  const more = chips.length - items.length;
   const last = items[items.length - 1];
-  return { items, more: chips.length - items.length, end: last ? last.x + last.w : 0 };
+  if (last) last.w = Math.max(24, maxW - last.x - (more > 0 ? MORE_W + CHIP_GAP : 0));
+  return { items, more, end: last ? maxW : 0 };
 }

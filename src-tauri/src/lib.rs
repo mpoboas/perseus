@@ -11,7 +11,7 @@ mod watcher;
 
 use std::sync::Arc;
 
-use perseus_credentials::KeyringStore;
+use perseus_credentials::{CachedStore, KeyringStore};
 use serde::Serialize;
 use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -118,6 +118,48 @@ fn webview2_browser_args() -> Option<String> {
     ))
 }
 
+/// The standard menu bar without *Close Window*: its ⌘W would close the whole app where the user
+/// means the repository tab, which the web view handles.
+#[cfg(target_os = "macos")]
+fn mac_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, MenuBuilder, SubmenuBuilder};
+    let info = app.package_info();
+    let about = AboutMetadata {
+        name: Some(info.name.clone()),
+        version: Some(info.version.to_string()),
+        ..Default::default()
+    };
+    MenuBuilder::new(app)
+        .items(&[
+            &SubmenuBuilder::new(app, &info.name)
+                .about(Some(about))
+                .separator()
+                .services()
+                .separator()
+                .hide()
+                .hide_others()
+                .show_all()
+                .separator()
+                .quit()
+                .build()?,
+            &SubmenuBuilder::new(app, "Edit")
+                .undo()
+                .redo()
+                .separator()
+                .cut()
+                .copy()
+                .paste()
+                .select_all()
+                .build()?,
+            &SubmenuBuilder::new(app, "View").fullscreen().build()?,
+            &SubmenuBuilder::new(app, "Window")
+                .minimize()
+                .maximize()
+                .build()?,
+        ])
+        .build()
+}
+
 pub fn run() {
     let mut builder = tauri::Builder::default();
     // A second launch (a `perseus-app://` link, or the shortcut again) hands over to the running
@@ -129,6 +171,10 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             links::show_window(app);
         }));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.menu(mac_menu);
     }
     builder
         .plugin(tauri_plugin_deep_link::init())
@@ -142,21 +188,32 @@ pub fn run() {
         .setup(|app| {
             // Git and ssh ask their questions through this window.
             let broker = Arc::new(askpass::Broker::default());
+            let mut env = Vec::new();
+            // Git's credential helper asks this process for tokens, so that only one program ever
+            // opens the keychain. The profiles are loaded a little further down.
+            let known: Arc<std::sync::OnceLock<ProfileStore>> = Arc::default();
+            let profiles = Arc::clone(&known);
+            match perseus_askpass::Server::start(Arc::new(move |question, _| {
+                profiles.get()?.answer_helper(question)
+            })) {
+                Ok(server) => env.extend(server.credentials_env()),
+                Err(e) => eprintln!("perseus: git will read the keychain itself: {e}"),
+            }
             if let Some(program) = askpass::program_path() {
                 let handler_broker = Arc::clone(&broker);
                 match perseus_askpass::Server::start(Arc::new(move |prompt, kind| {
                     handler_broker.ask(prompt, kind)
                 })) {
                     Ok(server) => {
-                        let mut env = server.env(&program.to_string_lossy());
+                        env.extend(server.env(&program.to_string_lossy()));
                         // Git Credential Manager would open its own window; questions should
                         // come through Perseus. It still supplies credentials it has stored.
                         env.push(("GCM_INTERACTIVE".into(), "never".into()));
-                        git::cli::set_global_env(env);
                     }
                     Err(e) => eprintln!("perseus: prompts from git will not work: {e}"),
                 }
             }
+            git::cli::set_global_env(env);
             app.manage(broker);
             // Profile metadata lives in the app data dir; tokens stay in the OS keychain.
             // `PERSEUS_DATA_DIR` redirects it (end-to-end tests use a throwaway directory).
@@ -166,10 +223,12 @@ pub fn run() {
             };
             crashlog::install(&data_dir);
             app.manage(DataDir(data_dir.clone()));
-            app.manage(ProfileStore::load(
+            let profiles = ProfileStore::load(
                 data_dir.join("profiles.json"),
-                Arc::new(KeyringStore),
-            ));
+                Arc::new(CachedStore::new(KeyringStore)),
+            );
+            let _ = known.set(profiles.clone());
+            app.manage(profiles);
             app.manage(RecentStore::load(data_dir.join("recents.json")));
             app.manage(Folders::new(data_dir.join("last-folder.txt")));
 
@@ -186,6 +245,20 @@ pub fn run() {
             let mut window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
             if let Some(args) = webview2_browser_args() {
                 window = window.additional_browser_args(&args);
+            }
+            // The repository tabs are the title bar. macOS keeps its traffic lights, drawn over the
+            // web content; elsewhere the window has no frame and the tab row draws its own buttons.
+            #[cfg(target_os = "macos")]
+            {
+                window = window
+                    .title_bar_style(tauri::TitleBarStyle::Overlay)
+                    .hidden_title(true)
+                    // Centred on the names in the 43 px tab row.
+                    .traffic_light_position(tauri::LogicalPosition::new(9.0, 21.0));
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                window = window.decorations(false);
             }
             window.build()?;
 
@@ -290,6 +363,7 @@ pub fn run() {
             patch_commands::apply_patch_file,
             profile_commands::list_profiles,
             profile_commands::save_profile,
+            profile_commands::set_gitconfig_sync,
             profile_commands::delete_profile,
             profile_commands::set_active_profile,
             profile_commands::set_credential,
@@ -300,6 +374,7 @@ pub fn run() {
             oauth_commands::oauth_cancel,
             recent_commands::list_recent_repos,
             recent_commands::open_recent_repo,
+            recent_commands::repo_overview,
             recent_commands::remove_recent_repo,
             recent_commands::set_repo_favorite,
             recent_commands::set_repo_alias,

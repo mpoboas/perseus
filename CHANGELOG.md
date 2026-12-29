@@ -2,6 +2,52 @@
 
 Commit subjects are the detailed changelog (`git log --format=%s`); this file is the summary for each release.
 
+## 0.3.0: closer to GitKraken, profiles that carry everything
+
+**Closer to GitKraken**
+- The window is laid out like GitKraken's: repository tabs in the title bar, repository and branch pickers, a
+  centred toolbar with labels above the icons, collapsible sidebar sections and one panel on the right.
+- The tab row also holds the list of open tabs, Settings and the active profile. The toolbar gained the branch's pull
+  request, *Terminal*, *Actions* (the command palette) and *Search* (commits). Force push and push tags are on a right-click on
+  *Push* and in the palette; the theme is in *Settings → UI Customization*, and the keyboard shortcuts are in the status bar.
+- The changes panel says how many files changed and on which branch, stages everything with a green button, and
+  keeps hook and co-author options under *Commit options*. The commit button says what is still missing.
+- The commit graph has square, rounded corners, colour bands that end in a bright edge, and branch labels of one
+  width in their lane's colour. Midnight is the new default palette, with a neutral grey and its own lane colours;
+  Slate and Indigo stay in *Settings → UI Customization*.
+- Tabs: hovering one shows the folder, dragging reorders them, a right-click renames, favorites or closes, and the
+  arrow lists them with a search box. *New Tab* and *Repository management* are pages in the window, the second one with
+  each repository's branch and changes. The bell keeps the messages that have already gone away.
+- Toolbar: *Pull* has four modes, where the circle sets the default and the name runs it; *Branch* asks for the name in
+  the graph itself; *Stash* works at once, named after the text in the commit box (right-click to write a message);
+  *Search* is a bar over the graph with the count and the previous and next match; the conflict button explains its
+  answer in a panel, and merging is a choice there and no longer what a click does.
+- Shortcuts: new tab, close tab, tabs list and Ctrl/⌘ 1 to 9. All but the last can be changed.
+
+**Profiles**
+- A profile now carries everything: author, sign-ins, SSH and signing keys, open tabs, theme and preferences. A new
+  one starts with a copy of what is in use, and switching puts back what the other had.
+- Profiles have their own page in Settings, with an icon and colour for each, and pages for SSH, integrations and
+  commit signing that follow the active one. The list in the toolbar switches between them.
+- *Keep my .gitconfig updated* (off by default) writes the active profile to your global Git configuration, for the
+  terminal and other tools. Turning it off puts back what was there.
+
+**Signing in**
+- *Sign in with GitHub* is one click from the toolbar's profile menu, the welcome screen and the clone and create
+  dialogs. The browser opens with the code already copied, and a profile is made from the account if there is
+  none. It keeps the name and address your Git configuration already uses.
+
+**Fewer password prompts on macOS**
+- Only the app opens the keychain, once per run. Git's credential helper asks the app for the token, where it
+  used to be a second program that macOS asked about separately.
+- Tokens are kept through macOS's own `security` tool, as GitHub's CLI does, so an update of Perseus no longer brings
+  the prompts back. Tokens you already have move over the first time they are read, which may ask one last time.
+  The other side of this is in `docs/threat-model.md`: other programs you run can read them the same way.
+
+**Pictures**
+- Authors no longer lose their picture because their newest commit was not pushed yet. Pictures are kept on disk
+  between runs, and your own shows without a commit on screen.
+
 ## 0.2.0: automatic updates
 
 **Automatic updates**

@@ -15,6 +15,9 @@ interface Props {
   predict?: (action: GraphAction) => Promise<Prediction | null>;
 }
 
+/** Questions about Perseus itself, which uncommitted changes have no bearing on. */
+const NOT_GIT = new Set(["delete-profile", "clear-recents"]);
+
 export function ConfirmDialog({ actions, dirty, onConfirm, onCancel, predict }: Props) {
   const [chosen, setChosen] = useState(actions[0].id);
   const [name, setName] = useState(actions[0].nameInitial ?? "");
@@ -103,7 +106,7 @@ export function ConfirmDialog({ actions, dirty, onConfirm, onCancel, predict }: 
             <p>{action.warning}</p>
           </div>
         )}
-        {dirty && !action.needsName && (
+        {dirty && !action.needsName && !NOT_GIT.has(action.id) && (
           <div className="callout" role="note">
             <Info size={16} />
             <p>You have uncommitted changes. Git may refuse the operation, or stop with conflicts.</p>

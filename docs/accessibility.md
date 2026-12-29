@@ -16,8 +16,8 @@ VoiceOver, NVDA or JAWS, and that is the main thing still to do.
   rows on screen are repeated as a list of options (visually hidden) with the message, author, date, branches,
   tags and merge state, and the list reports the selected commit through `aria-activedescendant`.
   Everything else in the window is ordinary HTML.
-- **Contrast.** `src/lib/contrast.test.ts` reads the colour tokens of all four themes (Slate and Indigo, dark and
-  light) and fails the build unless text reaches 4.5:1, branch and tag labels 4.5:1 and the graph's lanes 3:1
+- **Contrast.** `src/lib/contrast.test.ts` reads the colour tokens of all six themes (Slate, Indigo and Midnight,
+  dark and light) and fails the build unless text reaches 4.5:1, branch and tag labels 4.5:1 and the graph's lanes 3:1
   against the surfaces they sit on (WCAG 2.1 AA, success criteria 1.4.3 and 1.4.11). The audit found and fixed
   the light theme's faint text and status colours, the white label on the green branch tag, and one yellow lane.
 - **Zoom** from 50% to 200% (`⌘+` / `⌘-` / `⌘0`, or *Settings → UI Customization*), done by the web view, so the

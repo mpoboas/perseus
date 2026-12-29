@@ -17,7 +17,10 @@ export interface FileDir<T> {
 
 export type FileNode<T> = FileLeaf<T> | FileDir<T>;
 
-export function buildFileTree<T extends { path: string }>(items: readonly T[]): FileNode<T>[] {
+/** Orders files inside a folder; folders always come first, by name. */
+export type FileCompare<T> = (a: T, b: T) => number;
+
+export function buildFileTree<T extends { path: string }>(items: readonly T[], compare?: FileCompare<T>): FileNode<T>[] {
   const root: FileDir<T> = { type: "dir", name: "", path: "", children: [], count: 0 };
   for (const item of items) {
     const parts = item.path.split("/");
@@ -34,13 +37,18 @@ export function buildFileTree<T extends { path: string }>(items: readonly T[]): 
     }
     dir.children.push({ type: "file", name: parts[parts.length - 1], item });
   }
-  return finish(root.children);
+  return finish(root.children, compare);
 }
 
-function finish<T>(nodes: FileNode<T>[]): FileNode<T>[] {
+/** The path of every folder in the tree, for "Collapse all". */
+export function dirPaths<T>(nodes: readonly FileNode<T>[]): string[] {
+  return nodes.flatMap((n) => (n.type === "dir" ? [n.path, ...dirPaths(n.children)] : []));
+}
+
+function finish<T>(nodes: FileNode<T>[], compare?: FileCompare<T>): FileNode<T>[] {
   const out = nodes.map((n) => {
     if (n.type === "file") return n;
-    let dir: FileDir<T> = { ...n, children: finish(n.children) };
+    let dir: FileDir<T> = { ...n, children: finish(n.children, compare) };
     // Merge `a` → `b` into `a/b` when a folder only holds another folder.
     while (dir.children.length === 1 && dir.children[0].type === "dir") {
       const only = dir.children[0];
@@ -48,8 +56,10 @@ function finish<T>(nodes: FileNode<T>[]): FileNode<T>[] {
     }
     return dir;
   });
-  out.sort((a, b) =>
-    a.type === b.type ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1,
-  );
+  out.sort((a, b) => {
+    if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
+    if (compare && a.type === "file" && b.type === "file") return compare(a.item, b.item) || a.name.localeCompare(b.name);
+    return a.name.localeCompare(b.name);
+  });
   return out;
 }

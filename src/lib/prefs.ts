@@ -28,6 +28,34 @@ function write(key: string, value: unknown) {
 
 export { read as readPref, write as writePref };
 
+/** The stored text of these preferences; the ones never changed are left out. */
+export function exportPrefs(keys: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of keys) {
+    try {
+      const raw = localStorage.getItem(`perseus.${key}`);
+      if (raw !== null) out[key] = raw;
+    } catch {
+      /* nothing stored, nothing to keep */
+    }
+  }
+  return out;
+}
+
+/** Puts exported text back: a key it does not have returns to its default. Everything showing one updates. */
+export function importPrefs(keys: readonly string[], values: Record<string, string>) {
+  for (const key of keys) {
+    session.delete(key);
+    try {
+      if (key in values) localStorage.setItem(`perseus.${key}`, values[key]);
+      else localStorage.removeItem(`perseus.${key}`);
+    } catch {
+      /* preferences are a convenience, never a requirement */
+    }
+    listeners.get(key)?.forEach((notify) => notify());
+  }
+}
+
 /** Like `useState`, but remembered between launches and shared by every component using the key. */
 export function usePref<T>(key: string, fallback: T): [T, (value: T | ((prev: T) => T)) => void] {
   const [value, setValue] = useState<T>(() => read(key, fallback));

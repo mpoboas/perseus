@@ -319,6 +319,8 @@ export interface Profile {
   signing_format: string | null;
   signing_key: string | null;
   credentials: CredentialMeta[];
+  /** The picture the user chose, as `symbol/colour`; null shows the account's own. */
+  icon: string | null;
 }
 
 export interface ProfilesSnapshot {
@@ -326,6 +328,11 @@ export interface ProfilesSnapshot {
   active: string | null;
   /** False when the credential helper binary is missing next to the app. */
   helper_available: boolean;
+  /** The name and address in the user's own Git configuration: who they are with no profile. */
+  git_name: string | null;
+  git_email: string | null;
+  /** The global Git configuration follows the active profile. */
+  sync_gitconfig: boolean;
 }
 
 export interface ProfileInput {
@@ -336,7 +343,11 @@ export interface ProfileInput {
   ssh_key: string | null;
   signing_format?: string | null;
   signing_key?: string | null;
+  icon?: string | null;
 }
+
+/** Makes the global Git configuration follow the active profile, or puts it back as it was. */
+export const setGitconfigSync = (on: boolean) => invoke<void>("set_gitconfig_sync", { on });
 
 export const listProfiles = () => invoke<ProfilesSnapshot>("list_profiles");
 
@@ -374,10 +385,13 @@ export interface SignInCode {
   expires_in: number;
   /** Whether Perseus managed to open the page in the browser. */
   opened: boolean;
+  /** Whether the code is on the clipboard already. */
+  copied: boolean;
 }
 
 export interface SignInRequest {
-  profile_id: string;
+  /** Null makes a profile from the account (or reuses the one with the same address). */
+  profile_id: string | null;
   kind: OAuthKind;
   host: string;
   client_id?: string | null;
@@ -389,15 +403,15 @@ export const oauthCancel = (flowId: number) => invoke<void>("oauth_cancel", { fl
 
 let nextFlowId = 1;
 
-/** Starts a sign-in. `done` resolves once the token is in the keychain. */
+/** Starts a sign-in. `done` resolves with the profile once its token is in the keychain. */
 export function oauthSignIn(
   request: SignInRequest,
   onCode: (code: SignInCode) => void,
-): { flowId: number; done: Promise<void> } {
+): { flowId: number; done: Promise<string> } {
   const flowId = nextFlowId++;
   const channel = new Channel<SignInCode>();
   channel.onmessage = onCode;
-  const done = invoke<void>("oauth_sign_in", { request, flowId, onEvent: channel });
+  const done = invoke<string>("oauth_sign_in", { request, flowId, onEvent: channel });
   return { flowId, done };
 }
 
@@ -516,6 +530,16 @@ export const forkRepository = (
 /** Only paths already in the recents list are accepted; the backend refuses anything else. */
 export const openRecentRepo = (path: string) => invoke<RepoInfo>("open_recent_repo", { path });
 
+/** A repository at a glance: its branch and how many files changed. */
+export interface RepoOverview {
+  branch: string | null;
+  added: number;
+  modified: number;
+  deleted: number;
+}
+
+export const repoOverview = (path: string) => invoke<RepoOverview>("repo_overview", { path });
+
 export const removeRecentRepo = (path: string) => invoke<void>("remove_recent_repo", { path });
 
 // ---- Change notifications ----
@@ -545,6 +569,7 @@ export interface FileCommit {
   oid: string;
   summary: string;
   author: string;
+  author_email: string;
   time: number;
 }
 
@@ -600,6 +625,7 @@ export interface SearchHit {
   oid: string;
   summary: string;
   author: string;
+  author_email: string;
   time: number;
 }
 
@@ -987,9 +1013,15 @@ export const largeStagedFiles = (repoId: number, megabytes: number) =>
   invoke<LargeFile[]>("large_staged_files", { repoId, megabytes });
 export const activityLog = () => invoke<LogEntry[]>("activity_log");
 
-/** A `data:` URL with the author's GitHub picture, or null when there is none (see `avatars.rs`). */
-export const authorAvatar = (repoId: number, email: string, sha: string, gravatar: boolean) =>
-  invoke<string | null>("author_avatar", { repoId, email, sha, gravatar });
+/** `url` is a `data:` URL, or null when there is none; `retry` says that asking again later may help. */
+export interface Picture {
+  url: string | null;
+  retry: boolean;
+}
+
+/** The author's picture (see `avatars.rs`). The repository and the commit only add places to look. */
+export const authorAvatar = (repoId: number | null, email: string, sha: string | null, gravatar: boolean) =>
+  invoke<Picture>("author_avatar", { repoId, email, sha, gravatar });
 
 /** The picture of the account that owns the repository's GitHub remote, if there is one. */
 export const remoteAvatar = (repoId: number) => invoke<string | null>("remote_avatar", { repoId });

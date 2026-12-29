@@ -2,21 +2,20 @@
 
 .pk-trigger {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
+  align-items: flex-end;
+  gap: 9px;
+  height: var(--toolbar-h);
   min-width: 0;
-  max-width: 250px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  max-width: 280px;
+  padding: 0 9px 7px;
+  border: 0;
   background: transparent;
   color: var(--text);
   text-align: left;
 }
 .pk-trigger:hover:not(:disabled),
 .pk-trigger.open {
-  background: var(--surface-3);
+  background: var(--surface-1);
 }
 .pk-trigger:disabled {
   opacity: 0.5;
@@ -29,23 +28,21 @@
   line-height: 1.2;
 }
 .pk-caption {
-  color: var(--text-faint);
-  font-size: 10.5px;
-  letter-spacing: 0.03em;
-}
-.pk-trigger[aria-label="Switch branch"] .pk-caption {
-  color: var(--accent);
+  color: var(--text-dim);
+  font-size: 11px;
 }
 .pk-value {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 700;
+}
+.pk-sep + .pk-trigger .pk-value {
+  font-weight: 400;
 }
 .pk-chevron {
-  flex: none;
-  color: var(--text-dim);
+  margin-bottom: 5px;
 }
 .pk-sep {
   flex: none;
@@ -91,6 +88,86 @@
   background: transparent;
   color: var(--text);
 }
+.popover {
+  position: fixed;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-pop);
+  animation: pop-in var(--dur) var(--ease);
+}
+.popover:focus {
+  outline: none;
+}
+.popover-scroll {
+  min-height: 0;
+  max-height: 420px;
+  overflow-y: auto;
+}
+.pk-search {
+  flex: none;
+}
+.pk-close {
+  opacity: 0;
+}
+.pk-row:hover .pk-close,
+.pk-close:focus-visible {
+  opacity: 1;
+}
+.pull-menu > p {
+  margin: 2px 4px 8px;
+  color: var(--text-dim);
+  font-size: 12.5px;
+}
+.pull-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pull-row .menu-item:disabled {
+  opacity: 0.5;
+}
+.pull-radio {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0 5px;
+  padding: 0;
+  border: 2px solid var(--text-faint);
+  border-radius: 50%;
+  background: transparent;
+}
+.pull-radio:hover {
+  border-color: var(--accent);
+}
+.pull-radio[aria-checked="true"] {
+  border: 5px solid var(--accent);
+}
+.conflict-pop h3 {
+  margin: 2px 2px 8px;
+  font-size: 13.5px;
+}
+.conflict-pop p {
+  margin: 0 2px;
+  line-height: 1.6;
+}
+.conflict-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.conflict-actions .btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pk-body {
   margin-top: 6px;
   overflow-y: auto;
@@ -180,6 +257,8 @@
 
 .conflict-btn {
   position: relative;
+  flex: none;
+  width: 38px;
 }
 .conflict-btn.is-clean {
   color: var(--text-dim);

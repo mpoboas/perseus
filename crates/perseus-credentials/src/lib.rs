@@ -5,10 +5,14 @@
 //! The helper binary and the app share this crate so both agree on validation.
 
 pub mod http;
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod oauth;
 pub mod protocol;
 pub mod refresh;
 mod store;
 pub mod validate;
 
-pub use store::{Credential, KeyringStore, MemoryStore, OAuthState, SecretStore, StoreError};
+pub use store::{
+    CachedStore, Credential, KeyringStore, MemoryStore, OAuthState, SecretStore, StoreError,
+};

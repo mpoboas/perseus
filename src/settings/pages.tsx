@@ -72,8 +72,8 @@ export function GeneralPage() {
 
       <Section title="Your Git configuration">
         <p className="set-note">
-          Perseus never edits your global Git configuration. Identity, SSH keys and sign-ins are applied per command from the active
-          profile, so options such as <code>core.autocrlf</code> or <code>core.longpaths</code> stay whatever you set them to with{" "}
+          Identity, SSH keys and sign-ins are applied per command from the active profile. Your global Git configuration is left alone
+          unless you ask for it to follow the profiles, under Profiles, and then only the name, e-mail and signing key change. Options such as <code>core.autocrlf</code> or <code>core.longpaths</code> always stay whatever you set them to with{" "}
           <code>git config</code>.
         </p>
       </Section>
@@ -114,116 +114,6 @@ function LinksRow() {
   );
 }
 
-// ---------------------------------------------------------------- Profiles
-
-export function ProfilesPage({
-  profiles,
-  onSwitch,
-  onManage,
-}: {
-  profiles: ProfilesSnapshot | null;
-  onSwitch: (id: string | null) => void;
-  onManage: () => void;
-}) {
-  const list = profiles?.profiles ?? [];
-  return (
-    <>
-      <p className="set-note">
-        A profile is the name and e-mail on your commits, plus an optional SSH key, signing key and sign-ins. Switch the active one from
-        the toolbar. Perseus can use as many as you like, and keeps tokens in the operating system's keychain.
-      </p>
-      <div className="set-table" role="table" aria-label="Profiles">
-        <div className="set-tr set-th" role="row">
-          <span>Profile</span>
-          <span>Author name</span>
-          <span>Author e-mail</span>
-          <span />
-        </div>
-        <div className={profiles?.active ? "set-tr" : "set-tr active"} role="row">
-          <span>System default</span>
-          <span className="muted">from your Git config</span>
-          <span className="muted">from your Git config</span>
-          {profiles?.active ? (
-            <Button size="sm" onClick={() => onSwitch(null)}>
-              Use
-            </Button>
-          ) : (
-            <Badge tone="accent">In use</Badge>
-          )}
-        </div>
-        {list.map((p) => (
-          <div key={p.id} className={p.id === profiles?.active ? "set-tr active" : "set-tr"} role="row">
-            <span>{p.name}</span>
-            <span>{p.user_name}</span>
-            <span className="muted">{p.user_email}</span>
-            {p.id === profiles?.active ? (
-              <Badge tone="accent">In use</Badge>
-            ) : (
-              <Button size="sm" onClick={() => onSwitch(p.id)}>
-                Use
-              </Button>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="set-actions">
-        <Button variant="primary" onClick={onManage}>
-          Manage profiles…
-        </Button>
-      </div>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------- Integrations
-
-export function IntegrationsPage({ profiles, onManage }: { profiles: ProfilesSnapshot | null; onManage: () => void }) {
-  const active = profiles?.profiles.find((p) => p.id === profiles.active);
-  const hosts: { host: string; label: string }[] = [
-    { host: "github.com", label: "GitHub" },
-    { host: "gitlab.com", label: "GitLab" },
-  ];
-  const others = (active?.credentials ?? []).filter((c) => !hosts.some((h) => h.host === c.host));
-  return (
-    <>
-      <p className="set-note">
-        Sign-ins belong to a profile. They are used to fetch, pull and push over HTTPS and to show pull requests, issues and checks.
-        {active ? ` Showing the sign-ins of “${active.name}”.` : " Choose a profile to see its sign-ins; without one Perseus uses your system's Git credentials."}
-      </p>
-      {active && (
-        <div className="set-table" role="table" aria-label="Sign-ins">
-          <div className="set-tr set-th set-tr-3" role="row">
-            <span>Host</span>
-            <span>Account</span>
-            <span>Status</span>
-          </div>
-          {[
-            ...hosts.map((h) => ({ ...h, cred: active.credentials.find((c) => c.host === h.host) })),
-            ...others.map((c) => ({ host: c.host, label: c.host, cred: c })),
-          ].map((row) => (
-            <div key={row.host} className="set-tr set-tr-3" role="row">
-              <span>{row.label}</span>
-              <span className={row.cred ? "" : "muted"}>{row.cred ? row.cred.username || "signed in" : "—"}</span>
-              <span>
-                {row.cred ? (
-                  <Badge tone="success">{row.cred.oauth ? "Connected · renews itself" : "Connected · access token"}</Badge>
-                ) : (
-                  <Badge>Not connected</Badge>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="set-actions">
-        <Button variant="primary" onClick={onManage}>
-          Sign in or manage…
-        </Button>
-      </div>
-    </>
-  );
-}
-
 // ---------------------------------------------------------------- Appearance
 
 export function AppearancePage({ theme, onTheme }: { theme: ThemePref; onTheme: (t: ThemePref) => void }) {
@@ -234,8 +124,10 @@ export function AppearancePage({ theme, onTheme }: { theme: ThemePref; onTheme: 
   const [date, setDate] = usePref<boolean>(KEYS.graphDate, true);
   const [ghost, setGhost] = usePref<boolean>(KEYS.graphGhost, true);
   const [bands, setBands] = usePref<boolean>(KEYS.graphBands, true);
+  const [avatars, setAvatars] = usePref<boolean>(KEYS.graphAvatars, false);
   const [diffMode, setDiffMode] = usePref<"unified" | "split">(KEYS.diffMode, "unified");
   const [diffHighlight, setDiffHighlight] = usePref<boolean>(KEYS.diffHighlight, true);
+  const [diffPlace, setDiffPlace] = usePref<"inplace" | "below">(KEYS.diffPlace, "inplace");
   const [diffWords, setDiffWords] = usePref<boolean>(KEYS.diffWords, true);
   const [pictures, setPictures] = usePref<boolean>(AVATAR_PREF, true);
   const [gravatar, setGravatar] = usePref<boolean>(GRAVATAR_PREF, false);
@@ -268,7 +160,7 @@ export function AppearancePage({ theme, onTheme }: { theme: ThemePref; onTheme: 
         <SelectRow
           label={t("appearance.colours")}
           value={palette}
-          options={PALETTES.map((p) => ({ value: p.id, label: p.label }))}
+          options={PALETTES.map((p) => ({ value: p.id, label: t(`appearance.palette.${p.id}`) }))}
           hint={t("appearance.coloursHint")}
           onChange={setPalette}
         />
@@ -298,6 +190,7 @@ export function AppearancePage({ theme, onTheme }: { theme: ThemePref; onTheme: 
       <Section title="Commit graph">
         <CheckRow label="Show branches and tags" checked={refs} onChange={setRefs} />
         <CheckRow label="Show commit author" checked={author} onChange={setAuthor} />
+        <CheckRow label="Show avatars in the author column" checked={avatars} onChange={setAvatars} />
         <CheckRow label="Show commit date/time" checked={date} onChange={setDate} />
         <CheckRow
           label="Show ghost branch when hovering"
@@ -323,6 +216,16 @@ export function AppearancePage({ theme, onTheme }: { theme: ThemePref; onTheme: 
           ]}
           hint="You can also switch from the diff's own header."
           onChange={setDiffMode}
+        />
+        <SelectRow
+          label="Open diffs"
+          value={diffPlace}
+          options={[
+            { value: "inplace", label: "In place of the graph" },
+            { value: "below", label: "Below the graph" },
+          ]}
+          hint="In place of the graph gives the diff the whole centre; closing it brings the graph back where it was."
+          onChange={setDiffPlace}
         />
         <CheckRow
           label="Colour code by language"
@@ -412,7 +315,7 @@ export function CommitPage({ repo }: { repo: RepoInfo }) {
         <CheckRow
           label="Skip git hooks by default"
           checked={skip}
-          hint="Starts the “Skip commit hooks” box in the Changes tab ticked. Hooks are the scripts in the repository's hooks folder; you can still change it for a single commit."
+          hint="Starts the “Skip commit hooks” box in the working-tree view ticked. Hooks are the scripts in the repository's hooks folder; you can still change it for a single commit."
           onChange={setSkip}
         />
       </Section>

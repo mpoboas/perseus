@@ -1,5 +1,8 @@
 /** Matching a repository's remotes against the profile-switching rules. */
 
+/** The preference that holds the rules. */
+export const RULES_KEY = "profileRules";
+
 export interface ProfileRule {
   pattern: string;
   profileId: string;

@@ -14,8 +14,10 @@ use tauri::State;
 use tauri::ipc::Channel;
 
 use crate::error::{AppError, Result};
+use crate::hosting::{Api, UreqApi};
 use crate::ipc::commands::blocking;
-use crate::profiles::ProfileStore;
+use crate::ipc::profile_commands::{global_git, global_identity};
+use crate::profiles::{ProfileInput, ProfileStore};
 
 #[derive(Default)]
 pub struct OAuthFlows {
@@ -107,7 +109,8 @@ pub fn oauth_presets() -> Vec<Preset> {
 
 #[derive(Deserialize)]
 pub struct SignInRequest {
-    profile_id: String,
+    /// The profile that gets the token; without one, a profile is made from the account.
+    profile_id: Option<String>,
     kind: Kind,
     host: String,
     client_id: Option<String>,
@@ -123,6 +126,8 @@ pub enum SignInEvent {
         verification_uri: String,
         expires_in: u64,
         opened: bool,
+        /// Whether the code is on the clipboard already.
+        copied: bool,
     },
 }
 
@@ -134,7 +139,118 @@ fn interruptible_sleep(d: Duration, cancel: &AtomicBool) {
     }
 }
 
-/// Runs the whole sign-in. Resolves when the user approved (credential stored),
+/// Puts the code on the clipboard with the system's own tool. The page cannot do it: it may only
+/// write to the clipboard right after a click, and the code arrives a moment later. The code is not
+/// a secret (it is on screen, and useless without the user's approval on the provider's page).
+fn copy_code(code: &str) -> bool {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut tool = if cfg!(target_os = "macos") {
+        Command::new("/usr/bin/pbcopy")
+    } else if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        Command::new(
+            std::path::Path::new(&root)
+                .join("System32")
+                .join("clip.exe"),
+        )
+    } else if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        Command::new("wl-copy")
+    } else {
+        let mut c = Command::new("xclip");
+        c.args(["-selection", "clipboard"]);
+        c
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        tool.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let Ok(mut child) = tool
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let written = child
+        .stdin
+        .take()
+        .is_some_and(|mut i| i.write_all(code.as_bytes()).is_ok());
+    child.wait().is_ok_and(|s| s.success()) && written
+}
+
+/// The signed-in account, as far as a new profile needs it.
+#[derive(Debug, PartialEq, Eq)]
+struct Account {
+    login: String,
+    name: String,
+    email: String,
+}
+
+fn parse_account(kind: Kind, host: &str, v: &serde_json::Value) -> Option<Account> {
+    let text = |k: &str| v[k].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let id = v["id"].as_u64()?;
+    let login = text(match kind {
+        Kind::GitHub => "login",
+        Kind::GitLab => "username",
+    })?;
+    let email = match kind {
+        Kind::GitHub => text("email"),
+        Kind::GitLab => text("commit_email").or_else(|| text("email")),
+    };
+    Some(Account {
+        login: login.to_string(),
+        name: text("name").unwrap_or(login).to_string(),
+        // The account's private address, which the host links to the account.
+        email: email.map_or_else(
+            || match kind {
+                Kind::GitHub => format!("{id}+{login}@users.noreply.{host}"),
+                Kind::GitLab => format!("{id}-{login}@users.noreply.{host}"),
+            },
+            str::to_string,
+        ),
+    })
+}
+
+fn account(provider: &Provider, token: &str) -> Option<Account> {
+    let host = &provider.host;
+    let url = match provider.kind {
+        Kind::GitHub if host == "github.com" => "https://api.github.com/user".into(),
+        Kind::GitHub => format!("https://{host}/api/v3/user"),
+        Kind::GitLab => format!("https://{host}/api/v4/user"),
+    };
+    let resp = UreqApi::default()
+        .request("GET", &url, Some(token), None, None)
+        .ok()
+        .filter(|r| r.status == 200)?;
+    parse_account(provider.kind, host, &serde_json::from_str(&resp.body).ok()?)
+}
+
+/// Finds the profile that already commits with this identity, or makes one named after the account.
+fn profile_for(store: &ProfileStore, name: String, email: String, login: &str) -> Result<String> {
+    let known = store.snapshot()?.profiles;
+    if let Some(p) = known
+        .iter()
+        .find(|p| p.user_email.eq_ignore_ascii_case(&email))
+    {
+        return Ok(p.id.clone());
+    }
+    let made = store.save(ProfileInput {
+        id: None,
+        name: login.to_string(),
+        user_name: name,
+        user_email: email,
+        ssh_key: None,
+        signing_format: None,
+        signing_key: None,
+        icon: None,
+    })?;
+    Ok(made.id)
+}
+
+/// Runs the whole sign-in and answers with the profile that now has the token. Resolves when the user approved (credential stored),
 /// declined, cancelled, or the code expired.
 #[tauri::command]
 pub async fn oauth_sign_in(
@@ -143,7 +259,7 @@ pub async fn oauth_sign_in(
     request: SignInRequest,
     flow_id: u32,
     on_event: Channel<SignInEvent>,
-) -> Result<()> {
+) -> Result<String> {
     let store = profiles.inner().clone();
     let cancel = Arc::new(AtomicBool::new(false));
     flows
@@ -158,11 +274,8 @@ pub async fn oauth_sign_in(
     };
 
     blocking(move || {
-        if !store
-            .snapshot()?
-            .profiles
-            .iter()
-            .any(|p| p.id == request.profile_id)
+        if let Some(id) = &request.profile_id
+            && !store.snapshot()?.profiles.iter().any(|p| &p.id == id)
         {
             return Err(AppError::profile("profile no longer exists"));
         }
@@ -179,6 +292,7 @@ pub async fn oauth_sign_in(
                 &UreqHttp::new(),
                 provider,
                 &mut |c| {
+                    let copied = copy_code(&c.user_code);
                     // The page address was validated to be on the provider's own host.
                     let opened = open::that_detached(&c.verification_uri).is_ok();
                     let _ = on_event.send(SignInEvent::Code {
@@ -186,6 +300,7 @@ pub async fn oauth_sign_in(
                         verification_uri: c.verification_uri.clone(),
                         expires_in: c.expires_in,
                         opened,
+                        copied,
                     });
                     Ok(())
                 },
@@ -205,11 +320,30 @@ pub async fn oauth_sign_in(
         }
         .map_err(AppError::profile)?;
 
-        store.set_oauth_credential(
-            &request.profile_id,
-            &provider.host,
-            provider.credential(&tokens, now_unix()),
-        )
+        let credential = provider.credential(&tokens, now_unix());
+        let id = match request.profile_id {
+            Some(id) => id,
+            None => {
+                let who = account(&provider, &credential.token).ok_or_else(|| {
+                    AppError::profile(format!(
+                        "Signed in, but {host} did not say which account it is. Try again."
+                    ))
+                })?;
+                let (name, email) = global_identity();
+                profile_for(
+                    &store,
+                    name.unwrap_or(who.name),
+                    email.unwrap_or(who.email),
+                    &who.login,
+                )?
+            }
+        };
+        store.set_oauth_credential(&id, &provider.host, credential)?;
+        if store.active().is_none() {
+            store.set_active(Some(&id))?;
+            store.sync_gitconfig(&global_git())?;
+        }
+        Ok(id)
     })
     .await
 }
@@ -236,6 +370,40 @@ mod tests {
         assert_eq!(got, "built-in");
         let got = resolve_client_id(Some("   "), Some("built-in".into()), "github.com").unwrap();
         assert_eq!(got, "built-in");
+    }
+
+    #[test]
+    fn an_account_without_a_public_address_gets_its_private_one() {
+        let gh = serde_json::json!({"id": 7, "login": "ada", "name": null, "email": null});
+        assert_eq!(
+            parse_account(Kind::GitHub, "github.com", &gh).unwrap(),
+            Account {
+                login: "ada".into(),
+                name: "ada".into(),
+                email: "7+ada@users.noreply.github.com".into(),
+            }
+        );
+        let gl = serde_json::json!({"id": 7, "username": "ada", "name": "Ada L",
+            "email": "a@x.com", "commit_email": "c@x.com"});
+        let a = parse_account(Kind::GitLab, "gitlab.com", &gl).unwrap();
+        assert_eq!((a.name.as_str(), a.email.as_str()), ("Ada L", "c@x.com"));
+        assert!(parse_account(Kind::GitHub, "github.com", &serde_json::json!({})).is_none());
+    }
+
+    #[test]
+    fn signing_in_reuses_the_profile_with_the_same_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProfileStore::load(
+            dir.path().join("profiles.json"),
+            Arc::new(perseus_credentials::MemoryStore::default()),
+        );
+        let a = profile_for(&store, "Ada".into(), "ada@x.com".into(), "ada").unwrap();
+        let b = profile_for(&store, "Ada".into(), "ADA@x.com".into(), "ada-work").unwrap();
+        assert_eq!(a, b);
+        assert_ne!(
+            a,
+            profile_for(&store, "Bob".into(), "bob@x.com".into(), "bob").unwrap()
+        );
     }
 
     #[test]

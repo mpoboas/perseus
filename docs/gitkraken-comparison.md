@@ -187,7 +187,7 @@ was tested, not that it matches GitKraken's polish.
 |---|---|---|
 | Command palette (Ctrl+P: checkout, branch, search, stash, patch…) | Free | ✅ `Ctrl+K`: actions, branches, profiles |
 | Customizable keyboard shortcuts | Free | ✅ Settings → Keyboard shortcuts: a recorder, conflict check, reset; `?` lists them |
-| Themes, UI zoom, preferences screens | Free | ✅ light / dark / follow system in two palettes (Slate, Indigo), zoom 50–200%, and a full Settings page modelled on GitKraken's (General, Profiles, Integrations, UI Customization, Keyboard shortcuts, Activity log, repo-specific) |
+| Themes, UI zoom, preferences screens | Free | ✅ light / dark / follow system in three palettes (Midnight, Slate, Indigo), zoom 50–200%, and a full Settings page modelled on GitKraken's (General, Profiles, Integrations, UI Customization, Keyboard shortcuts, Activity log, repo-specific) |
 | Integrated terminal | Public repos free | ❌ |
 | Right-click context menus | Free | ✅ graph, sidebar, files; commit and branch menus follow GitKraken's grouping, with a Reset flyout |
 | Hover/drag feedback and confirm dialogs | Free | ✅ |

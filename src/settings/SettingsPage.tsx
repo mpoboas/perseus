@@ -1,23 +1,22 @@
 import { type ComponentType, useEffect, useState } from "react";
-import { ArrowLeft, GitCommitHorizontal, HardDrive, Keyboard, Palette, Plug, ScrollText, Settings, UserCog, Users } from "lucide-react";
+import { ArrowLeft, GitCommitHorizontal, HardDrive, Keyboard, KeyRound, Palette, Plug, ScrollText, Settings, Signature, UserCog, Users } from "lucide-react";
 import type { ProfilesSnapshot, RepoInfo } from "../ipc";
 import { type Key, useT } from "../i18n";
 import type { ThemePref } from "../lib/theme";
-import { Avatar } from "../ui";
+import { ProfileSelect } from "../ProfileMenu";
 import {
   ActivityPage,
   AppearancePage,
   CommitPage,
   GeneralPage,
   IdentityPage,
-  IntegrationsPage,
   LfsPage,
   NoRepository,
-  ProfilesPage,
 } from "./pages";
+import { IntegrationsPage, type ProfileActions, ProfilesPage, SigningPage, SshPage } from "./profilePages";
 import { ShortcutsPage } from "./ShortcutsPage";
 
-export type PageId = "general" | "profiles" | "integrations" | "appearance" | "shortcuts" | "activity" | "identity" | "commit" | "lfs";
+export type PageId = "general" | "profiles" | "ssh" | "integrations" | "appearance" | "shortcuts" | "signing" | "activity" | "identity" | "commit" | "lfs";
 
 type IconType = ComponentType<{ size?: number; strokeWidth?: number }>;
 type NavItem = { id: PageId; title: Key; icon: IconType };
@@ -25,8 +24,10 @@ type NavItem = { id: PageId; title: Key; icon: IconType };
 const GLOBAL: NavItem[] = [
   { id: "general", title: "settings.page.general", icon: Settings },
   { id: "profiles", title: "settings.page.profiles", icon: Users },
+  { id: "ssh", title: "settings.page.ssh", icon: KeyRound },
   { id: "integrations", title: "settings.page.integrations", icon: Plug },
   { id: "appearance", title: "settings.page.appearance", icon: Palette },
+  { id: "signing", title: "settings.page.signing", icon: Signature },
   { id: "shortcuts", title: "settings.page.shortcuts", icon: Keyboard },
   { id: "activity", title: "settings.page.activity", icon: ScrollText },
 ];
@@ -44,8 +45,7 @@ interface Props {
   onTheme: (t: ThemePref) => void;
   initialPage?: PageId;
   onExit: () => void;
-  onManageProfiles: () => void;
-  onSwitchProfile: (id: string | null) => void;
+  profileActions: ProfileActions;
 }
 
 /**
@@ -53,9 +53,11 @@ interface Props {
  * the left (global ones, then the ones that belong to the open repository) and the chosen section
  * on the right. Everything saves as soon as it changes.
  */
-export function SettingsPage({ repo, profiles, theme, onTheme, initialPage = "general", onExit, onManageProfiles, onSwitchProfile }: Props) {
+export function SettingsPage({ repo, profiles, theme, onTheme, initialPage = "general", onExit, profileActions }: Props) {
   const t = useT();
   const [page, setPage] = useState<PageId>(initialPage);
+
+  useEffect(() => setPage(initialPage), [initialPage]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -70,7 +72,6 @@ export function SettingsPage({ repo, profiles, theme, onTheme, initialPage = "ge
   const titleKey = [...GLOBAL, ...REPO].find((p) => p.id === page)?.title;
   const title = titleKey ? t(titleKey) : "";
   const repoPage = REPO.some((p) => p.id === page);
-  const active = profiles?.profiles.find((p) => p.id === profiles.active);
 
   const item = (p: NavItem) => {
     const Icon = p.icon;
@@ -90,10 +91,16 @@ export function SettingsPage({ repo, profiles, theme, onTheme, initialPage = "ge
         body = <GeneralPage />;
         break;
       case "profiles":
-        body = <ProfilesPage profiles={profiles} onSwitch={onSwitchProfile} onManage={onManageProfiles} />;
+        body = <ProfilesPage profiles={profiles} {...profileActions} />;
         break;
       case "integrations":
-        body = <IntegrationsPage profiles={profiles} onManage={onManageProfiles} />;
+        body = <IntegrationsPage profiles={profiles} {...profileActions} />;
+        break;
+      case "ssh":
+        body = <SshPage profiles={profiles} {...profileActions} />;
+        break;
+      case "signing":
+        body = <SigningPage profiles={profiles} {...profileActions} />;
         break;
       case "appearance":
         body = <AppearancePage theme={theme} onTheme={onTheme} />;
@@ -105,7 +112,7 @@ export function SettingsPage({ repo, profiles, theme, onTheme, initialPage = "ge
         body = <ActivityPage />;
         break;
       case "identity":
-        body = repo && <IdentityPage repo={repo} profiles={profiles} onSwitch={onSwitchProfile} />;
+        body = repo && <IdentityPage repo={repo} profiles={profiles} onSwitch={profileActions.onSwitch} />;
         break;
       case "commit":
         body = repo && <CommitPage repo={repo} />;
@@ -125,10 +132,7 @@ export function SettingsPage({ repo, profiles, theme, onTheme, initialPage = "ge
 
         <div className="set-nav-group">
           <span className="set-nav-label">{t("settings.currentProfile")}</span>
-          <div className="set-profile">
-            <Avatar name={active?.user_name ?? "Git"} email={active?.user_email} size={22} />
-            <strong>{active ? active.name : t("settings.systemDefault")}</strong>
-          </div>
+          <ProfileSelect profiles={profiles} onSwitch={profileActions.onSwitch} onAdd={profileActions.onAdd} />
         </div>
 
         <div className="set-nav-group">

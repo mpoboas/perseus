@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RecentRepo, RemoteRepo } from "../ipc";
-import { groupByOwner, kibytes, perseusLink, repoLabel, restoreTabs, splitRecents, swapTabSets, tabLabel, tabSetKey, validRepoName } from "./repos";
+import { groupByOwner, kibytes, moveTab, perseusLink, repoLabel, restoreTabs, splitRecents, swapTabSets, tabLabel, tabSetKey, validRepoName } from "./repos";
 
 const repo = (path: string, over: Partial<RecentRepo> = {}): RecentRepo => ({
   path,
@@ -127,5 +127,15 @@ describe("account repositories", () => {
     for (const bad of ["", " ", "a b", "-x", ".hidden", "ends.", "a..b", "x.git", "a/b", "n".repeat(101), "café"]) {
       expect(validRepoName(bad), bad).toBe(false);
     }
+  });
+});
+
+describe("moving a tab", () => {
+  const tabs = ["a", "b", "c"].map((name) => ({ path: `/${name}`, name }));
+  const names = (l: typeof tabs) => l.map((t) => t.name).join("");
+  it("puts it where it was dropped and keeps the others in order", () => {
+    expect(names(moveTab(tabs, "/a", 2))).toBe("bca");
+    expect(names(moveTab(tabs, "/c", 0))).toBe("cab");
+    expect(names(moveTab(tabs, "/gone", 0))).toBe("abc");
   });
 });

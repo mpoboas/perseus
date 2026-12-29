@@ -21,7 +21,7 @@ export function describeCommit(row: CommitRow, kinds: ReadonlyMap<string, RefInf
 }
 
 export function describeWip(files: number): string {
-  return files === 0 ? "No uncommitted changes" : `Uncommitted changes in ${files} ${files === 1 ? "file" : "files"}`;
+  return files === 0 ? "No uncommitted changes" : `Uncommitted changes: ${files} ${files === 1 ? "file" : "files"}`;
 }
 
 /** The display rows to mirror: those on screen (with a small margin so scrolling by keys finds them ready) plus the selected one. */

@@ -64,10 +64,10 @@
   enlarged so they can be seen. An SVG can be read as text too.
 - Write a summary (and optionally a description), then **Commit** or press `Ctrl+Enter`.
 - **Amend the last commit** pre-fills its message. **Add co-authors** appends `Co-authored-by`
-  trailers. **Skip commit hooks** runs `git commit --no-verify`.
+  trailers. **Skip commit hooks** runs `git commit --no-verify`. Both are under **Commit options**.
 - If a staged file is larger than the limit set in **Preferences** (50 MB by default) a warning
   appears before you commit, with a shortcut to track that type of file with Git LFS.
-- **Stash changes…** saves your work aside; stashes appear in the sidebar (right-click to apply, pop
+- **Stash changes…** (the tray beside the *Commit* tab, or *Stash* in the toolbar) saves your work aside; stashes appear in the sidebar (right-click to apply, pop
   or drop).
 
 ## Branches, merging and history editing
@@ -92,7 +92,7 @@
   either moves. Hover it for the answer, with the files that would clash. **Press it to merge** the current
   branch into the main branch: after a confirmation that repeats the conflict check, Perseus checks the
   main branch out (creating it from the remote if needed) and merges into it. On conflicts you resolve
-  or abort from the Changes tab, as for any merge; undo (`Ctrl+Z`) takes the merge back. It needs git
+  or abort from the working-tree row, as for any merge; undo (`Ctrl+Z`) takes the merge back. It needs git
   2.38 or newer and is off on the main branch itself.
 - In the centre: **Undo, Redo, Fetch, Pull, Push, Branch, Stash and Pop** (Pop applies the newest stash
   and removes it). In a narrower window the buttons lose their labels (hover for the name), then the
@@ -102,7 +102,7 @@
 - **Drag** a branch or commit onto another to merge, rebase or cherry-pick. A dialog explains the
   result first, including whether it would conflict. Operations that rewrite history say so and
   ask for confirmation.
-- **Conflicts**: the Changes tab shows a banner while a merge, rebase, cherry-pick or revert is
+- **Conflicts**: the working-tree view shows a banner while a merge, rebase, cherry-pick or revert is
   paused. **Resolve…** opens the conflict editor (ours, theirs, both, or edit by hand); then
   **Continue** or **Abort**.
 - **Interactive rebase**: right-click a commit and choose the interactive rebase action to reorder,
@@ -129,14 +129,14 @@
   commit is still reachable (browsers cannot scroll an area that tall). The mouse wheel keeps moving by rows;
   drag the scroll bar, or use `Home`, `End` and the page keys, to cover distance.
 - `Ctrl+F` searches commits by message, author or content.
-- Right-click a file in a commit or in the Changes tab for its **history** and **blame**.
+- Right-click a file in a commit or in the working-tree view for its **history** and **blame**.
 - Hidden or "solo" branches (sidebar context menu) are remembered per repository.
 
 ## Remotes, sign-in and profiles
 
-- **Fetch**, **Pull** (merge or rebase) and **Push** are in the toolbar; force push uses
-  `--force-with-lease`. Long operations can be cancelled.
-- **Profiles** (toolbar → profile menu → Manage profiles) hold a name and e-mail, an optional SSH
+- **Fetch**, **Pull** (merge or rebase) and **Push** are in the toolbar; right-click *Push* for
+  force push (it uses `--force-with-lease`) and pushing tags. Long operations can be cancelled.
+- **Profiles** (profile menu, top right → Manage profiles) hold a name and e-mail, an optional SSH
   key, an optional signing key, and a sign-in. Switch with the menu or the palette; Perseus never
   edits your global Git configuration.
   - **Automatic switching**: add a pattern such as `github.com/acme/*`; repositories whose remote
@@ -177,7 +177,7 @@ existing fork gives you that fork.
 
 ## Settings
 
-The gear in the toolbar (`Ctrl+,`, or `⌘,` on a Mac, or *Settings…* in the palette) opens Settings as a page of its own, laid out
+The gear at the top right (`Ctrl+,`, or `⌘,` on a Mac, or *Settings…* in the palette) opens Settings as a page of its own, laid out
 like GitKraken's preferences: sections on the left, the chosen one on the right, everything saved the moment it
 changes. `Esc` or *Exit Settings* goes back to where you were.
 
@@ -185,7 +185,7 @@ changes. `Esc` or *Exit Settings* goes back to where you were.
   the large-file warning.
 - **Profiles** and **Integrations**: who you commit as and which hosts you are signed in to, with a shortcut to
   manage them.
-- **UI Customization**: language, theme (dark, light or follow the system), colours (Slate or Indigo, each with a
+- **UI Customization**: language, theme (dark, light or follow the system), colours (Midnight, Slate or Indigo, each with a
   dark and a light version), zoom, toolbar labels, date format, which graph columns show, the ghost branch on
   hover, the coloured row bands, and profile pictures.
 - **Keyboard shortcuts**: every shortcut that can move, with a recorder (see below).

@@ -76,12 +76,23 @@ fn every_registered_command_is_granted_to_the_main_window() {
     }
 }
 
-/// The one framework command the hook lets through must not grow unnoticed: every entry is a
-/// door the webview can use without a capability review.
+/// The framework commands the hook lets through must not grow unnoticed: every entry is a door the
+/// webview can use without a capability review. Besides the channel fetch, only the frameless
+/// window's own buttons and drag region.
 #[test]
-fn only_the_channel_fetch_framework_command_bypasses_the_allowlist() {
+fn only_the_channel_fetch_and_window_frame_commands_bypass_the_allowlist() {
     let hook = fs::read_to_string(root().join("../isolation/index.js")).unwrap();
     let framework = quoted(between(&hook, "const FRAMEWORK = new Set([", "]);"));
-    let expected: BTreeSet<String> = ["plugin:__TAURI_CHANNEL__|fetch".to_string()].into();
+    let expected: BTreeSet<String> = [
+        "plugin:__TAURI_CHANNEL__|fetch",
+        "plugin:window|minimize",
+        "plugin:window|toggle_maximize",
+        "plugin:window|internal_toggle_maximize",
+        "plugin:window|is_maximized",
+        "plugin:window|close",
+        "plugin:window|start_dragging",
+    ]
+    .map(String::from)
+    .into();
     assert_eq!(framework, expected);
 }

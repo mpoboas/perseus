@@ -158,6 +158,32 @@ pub fn read(git: &Git) -> Result<RepoStatus> {
     Ok(status)
 }
 
+/// A repository at a glance, for lists of them.
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+pub struct Overview {
+    pub branch: Option<String>,
+    pub added: usize,
+    pub modified: usize,
+    pub deleted: usize,
+}
+
+pub fn overview(git: &Git) -> Result<Overview> {
+    let status = parse(&git.output(["status", "--porcelain=v2", "-z", "--branch"])?)?;
+    let mut o = Overview {
+        branch: status.branch,
+        ..Default::default()
+    };
+    for e in &status.entries {
+        match e.index.or(e.worktree) {
+            _ if e.untracked => o.added += 1,
+            Some('A') => o.added += 1,
+            Some('D') => o.deleted += 1,
+            _ => o.modified += 1,
+        }
+    }
+    Ok(o)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +216,25 @@ mod tests {
 
         assert_eq!(get("sp ace.txt").worktree, Some('D'));
         assert!(get("new dir/untracked.txt").untracked);
+    }
+
+    #[test]
+    fn an_overview_counts_each_kind_of_change() {
+        let (_d, git) = init_repo();
+        commit_file(&git, "a.txt", "a\n", "a");
+        commit_file(&git, "b.txt", "b\n", "b");
+        write(&git, "a.txt", "changed\n");
+        write(&git, "new.txt", "n\n");
+        std::fs::remove_file(git.root().join("b.txt")).unwrap();
+        assert_eq!(
+            overview(&git).unwrap(),
+            Overview {
+                branch: Some("main".into()),
+                added: 1,
+                modified: 1,
+                deleted: 1
+            }
+        );
     }
 
     #[test]

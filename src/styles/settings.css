@@ -55,23 +55,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.set-profile {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-1);
-}
-.set-profile strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12.5px;
-}
 .set-nav-item {
   display: flex;
   align-items: center;
@@ -218,6 +201,7 @@
 }
 
 .set-table {
+  font-size: 13px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
@@ -257,11 +241,8 @@
 }
 
 /* Icons-only toolbar (Appearance → "Show toolbar icon labels" off). */
-.icons-only .tb-actions .btn > span {
-  font-size: 0;
-}
-.icons-only .tb-actions .btn > span .count-pill {
-  font-size: 11px;
+.icons-only .btn-tool > span {
+  display: none;
 }
 
 @media (max-width: 900px) {
@@ -291,4 +272,82 @@
   border: 1px dashed var(--accent);
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
+}
+
+/* Profiles page */
+.set-block {
+  font-weight: 600;
+}
+.set-block-hint {
+  margin: 2px 0 20px 24px;
+}
+.set-profiles .set-tr {
+  grid-template-columns: 1.3fr 1.2fr 1.6fr 28px;
+  min-height: 46px;
+}
+.set-profiles .set-th {
+  min-height: 34px;
+}
+.set-profiles .set-tr.active {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.set-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+.set-sort:hover {
+  color: var(--text);
+}
+.set-tr > .set-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow: visible;
+}
+.set-who strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-who-pic {
+  position: relative;
+  flex: none;
+  display: grid;
+}
+.set-who-check {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.set-actions-start h3 {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.set-rules {
+  margin-top: 30px;
+}
+.set-rules .rule-add {
+  margin-top: 10px;
+}
+.set-key {
+  min-width: 0;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

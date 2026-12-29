@@ -43,8 +43,8 @@ describe("describeCommit", () => {
 describe("describeWip", () => {
   it("counts files", () => {
     expect(describeWip(0)).toBe("No uncommitted changes");
-    expect(describeWip(1)).toBe("Uncommitted changes in 1 file");
-    expect(describeWip(3)).toBe("Uncommitted changes in 3 files");
+    expect(describeWip(1)).toBe("Uncommitted changes: 1 file");
+    expect(describeWip(3)).toBe("Uncommitted changes: 3 files");
   });
 });
 

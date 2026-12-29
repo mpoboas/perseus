@@ -74,6 +74,7 @@ const ALLOWED = new Set([
   "apply_patch_file",
   "list_profiles",
   "save_profile",
+  "set_gitconfig_sync",
   "delete_profile",
   "set_active_profile",
   "set_credential",
@@ -84,6 +85,7 @@ const ALLOWED = new Set([
   "oauth_cancel",
   "list_recent_repos",
   "open_recent_repo",
+  "repo_overview",
   "remove_recent_repo",
   "choose_folder",
   "host_accounts",
@@ -107,7 +109,17 @@ const ALLOWED = new Set([
 // Tauri's own plumbing, not an app command. When a Channel message is larger than 8 KiB (every
 // chunk of commit history) Tauri stores it and the page fetches it with this command; blocking
 // it silently drops the data. It only returns payloads the backend queued for this webview.
-const FRAMEWORK = new Set(["plugin:__TAURI_CHANNEL__|fetch"]);
+// The frameless window's own buttons and drag region (the repository tabs are the title bar): the
+// capability in src-tauri/capabilities/default.json grants exactly these window commands.
+const FRAMEWORK = new Set([
+  "plugin:__TAURI_CHANNEL__|fetch",
+  "plugin:window|minimize",
+  "plugin:window|toggle_maximize",
+  "plugin:window|internal_toggle_maximize",
+  "plugin:window|is_maximized",
+  "plugin:window|close",
+  "plugin:window|start_dragging",
+]);
 
 window.__TAURI_ISOLATION_HOOK__ = (payload) => {
   if (typeof payload.cmd !== "string" || !(ALLOWED.has(payload.cmd) || FRAMEWORK.has(payload.cmd))) {

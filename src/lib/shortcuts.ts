@@ -14,6 +14,9 @@ import { usePref } from "./prefs";
 export type ShortcutId =
   | "palette"
   | "open"
+  | "newTab"
+  | "closeTab"
+  | "tabList"
   | "search"
   | "undo"
   | "redo"
@@ -39,13 +42,16 @@ export interface ShortcutDef {
 export const SHORTCUTS: ShortcutDef[] = [
   { id: "palette", group: "General", defaults: ["Mod+K", "Mod+P"] },
   { id: "open", group: "General", defaults: ["Mod+O"] },
+  { id: "newTab", group: "General", defaults: ["Mod+T"] },
+  { id: "closeTab", group: "General", defaults: ["Mod+W"] },
+  { id: "tabList", group: "General", defaults: ["Mod+Shift+A"] },
   { id: "search", group: "General", defaults: ["Mod+F"] },
   { id: "undo", group: "General", defaults: ["Mod+Z"] },
   { id: "redo", group: "General", defaults: ["Mod+Shift+Z", "Mod+Y"] },
   { id: "refresh", group: "General", defaults: ["F5", "Mod+R"] },
   { id: "settings", group: "General", defaults: ["Mod+,"] },
   { id: "help", group: "General", defaults: ["?"] },
-  { id: "sidebar", group: "View", defaults: ["Mod+B"] },
+  { id: "sidebar", group: "View", defaults: ["Mod+B", "Mod+J"] },
   { id: "zoomIn", group: "View", defaults: ["Mod+=", "Mod+Plus"] },
   { id: "zoomOut", group: "View", defaults: ["Mod+-"] },
   { id: "zoomReset", group: "View", defaults: ["Mod+0"] },
@@ -54,6 +60,7 @@ export const SHORTCUTS: ShortcutDef[] = [
 
 /** Shortcuts that are not rebindable, listed in the cheat sheet so it stays complete. `keys` is key text, or a catalogue key when `translated`. */
 export const FIXED_SHORTCUTS: { group: ShortcutGroup | "Graph"; id: string; keys: string; translated?: boolean }[] = [
+  { group: "General", id: "tabs", keys: "shortcut.fixed.tabsKeys", translated: true },
   { group: "Graph", id: "move", keys: "↑ / ↓" },
   { group: "Graph", id: "page", keys: "PgUp / PgDn" },
   { group: "Graph", id: "ends", keys: "Home / End" },
@@ -211,6 +218,14 @@ export function actionFor(e: KeyEventLike, bindings: Record<ShortcutId, string[]
     }
   }
   return null;
+}
+
+/** Mod+1 to Mod+8 are the tabs in order and Mod+9 the last one, as in browsers. */
+export function tabFromEvent(e: KeyEventLike, count: number, mac = isMac()): number | null {
+  if (count === 0 || e.altKey || e.shiftKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return null;
+  const n = /^[1-9]$/.test(e.key) ? Number(e.key) : 0;
+  if (n === 9) return count - 1;
+  return n >= 1 && n <= count ? n - 1 : null;
 }
 
 // ---------------------------------------------------------------- display

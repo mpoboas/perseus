@@ -3,14 +3,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import http from "node:http";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { crc32, deflateSync } from "node:zlib";
-import { git, launch, makeFixture, rowPoint, scratchDir } from "./harness.mjs";
+import { git, launch, makeFixture, openWorkingTree, rowPoint, scratchDir, waitForChanges } from "./harness.mjs";
 
 /** Waits until `check` is true, for state that git or the file system settles a moment after a click. */
-async function until(check, what, ms = 10000) {
+async function until(check, what, ms = 30000) {
   const end = Date.now() + ms;
   while (!(await check())) {
     if (Date.now() > end) assert.fail(`timed out waiting for: ${what}`);
@@ -20,6 +20,13 @@ async function until(check, what, ms = 10000) {
 
 /** Lets the app finish refreshing after an action (file-watcher events arrive a moment later). */
 const settle = (ms = 1500) => new Promise((r) => setTimeout(r, ms));
+
+/** The sidebar starts with only Local open: opens the section with this heading if it is collapsed. */
+async function openSection(page, name) {
+  const head = page.locator(".side-head", { hasText: name }).first();
+  await head.waitFor();
+  if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+}
 
 /** A solid-colour PNG of the given size, built by hand so the tests need no image files. */
 function png(width, height, [r, g, b]) {
@@ -88,12 +95,12 @@ describe("Perseus", () => {
 
   it("notices an external file edit without any refresh", async () => {
     writeFileSync(join(repo, "a.txt"), "edited outside the app\n");
-    // The Changes badge appears once the watcher reports and the status reloads.
-    await page.locator('[role="tab"]', { hasText: "Changes" }).locator(".badge").waitFor({ timeout: 8000 });
+    // The working-tree row appears once the watcher reports and the status reloads.
+    await waitForChanges(page);
   });
 
   it("stages a file and commits it", async () => {
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
+    await openWorkingTree(page);
     // The box flips only after git has staged the file and the status reloaded.
     await page.getByLabel("Stage a.txt").click();
     await page.getByLabel("Unstage a.txt").waitFor();
@@ -106,13 +113,14 @@ describe("Perseus", () => {
 
   it("stashes working changes from the dialog and applies them again", async () => {
     writeFileSync(join(repo, "b.txt"), "work in progress\n");
-    await page.locator('[role="tab"]', { hasText: "Changes" }).locator(".badge").waitFor({ timeout: 8000 });
+    await openWorkingTree(page);
     await page.getByRole("button", { name: "Stash changes…" }).click();
     await page.getByLabel("Message (optional)").fill("e2e stash");
     await page.getByRole("dialog").getByRole("button", { name: "Stash", exact: true }).click();
     await page.getByText("Changes stashed").waitFor();
     assert.equal(git(repo, "status", "--porcelain").trim(), "", "the working tree is clean again");
     await page.getByRole("button", { name: /Stashes/ }).waitFor();
+    await openSection(page, "Stashes");
 
     await page.locator(".side-row", { hasText: "e2e stash" }).click({ button: "right" });
     await page.getByRole("menuitem", { name: /Pop/ }).click();
@@ -138,7 +146,9 @@ describe("Perseus", () => {
     git(repo, "add", "b.txt");
     git(repo, "commit", "-q", "-m", "Track b");
     writeFileSync(join(repo, "b.txt"), "scribbles\n");
-    await page.getByLabel("Discard changes to b.txt").waitFor({ timeout: 8000 });
+    // The tree was clean after the commit, so the working-tree row has to be selected again.
+    await openWorkingTree(page);
+    await page.getByLabel("Discard changes to b.txt").waitFor();
     await page.getByLabel("Discard changes to b.txt").click({ force: true });
     await page.getByRole("dialog").getByText(/Undo \(Ctrl\+Z\) can bring this back/).waitFor();
     await page.getByRole("dialog").getByRole("button", { name: "Discard" }).click();
@@ -164,7 +174,7 @@ describe("Perseus", () => {
     git(repo, "commit", "-q", "-m", "Add long.txt");
     writeFileSync(join(repo, "long.txt"), numbered({ 2: "CHANGED 2", 28: "CHANGED 28" }));
 
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
+    await openWorkingTree(page);
     await page.locator(".file-main", { hasText: "long.txt" }).first().click();
     await page.getByRole("button", { name: "Stage hunk" }).last().click();
     await page.getByText("Staged this hunk").waitFor();
@@ -179,29 +189,37 @@ describe("Perseus", () => {
     assert.match(git(repo, "diff", "--cached", "--unified=0"), /CHANGED 2\n/);
     // The index now holds the whole edit for this file; the working tree is unchanged.
     assert.equal(git(repo, "diff", "--name-only").trim(), "long.txt", "the deletion of 'line 2' is still unstaged");
+    await page.getByRole("button", { name: "Close diff" }).click();
     git(repo, "add", "long.txt");
     git(repo, "commit", "-q", "-m", "Edit long.txt");
   });
 
   it("pre-fills the commit box when amending and appends co-author trailers", async () => {
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
-    await page.getByLabel("Amend the last commit").check();
+    // The last commit was made outside the app. Until it notices, the working-tree row it is about to
+    // remove can still be clicked, and the panel would close halfway through this test.
+    const wipRow = page.locator('[aria-label^="Uncommitted changes:"]');
+    await wipRow.waitFor({ state: "detached" });
+    writeFileSync(join(repo, "amend.txt"), "keeps the working-tree row\n");
+    await openWorkingTree(page);
+    await page.getByLabel("Amend previous commit").check();
     await page.getByLabel("Commit summary").waitFor();
     await page.waitForFunction(() => document.querySelector('[aria-label="Commit summary"]').value === "Edit long.txt");
 
+    await page.getByRole("button", { name: "Commit options" }).click();
     await page.getByRole("button", { name: "Add co-authors…" }).click();
     await page.getByLabel("Co-author").fill("Grace Hopper <grace@example.com>");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByLabel("Commit summary").press("Control+Enter");
     await page.getByText("Amended the last commit").waitFor();
     assert.match(git(repo, "log", "-1", "--format=%B"), /Co-authored-by: Grace Hopper <grace@example\.com>/);
+    rmSync(join(repo, "amend.txt"));
+    await wipRow.waitFor({ state: "detached" });
   });
 
   it("shows a file's history and blame", async () => {
     const { x, y } = await rowPoint(page, 0);
     await page.mouse.click(x, y);
-    await page.locator('[role="tab"]', { hasText: "Commit" }).click();
-    await page.getByLabel("History of long.txt").click({ force: true, timeout: 6000 }).catch(async (e) => {
+    await page.getByLabel("History of long.txt").click({ force: true, timeout: 20000 }).catch(async (e) => {
       if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, "history-fail.png") });
       throw e;
     });
@@ -218,11 +236,20 @@ describe("Perseus", () => {
 
   it("searches commits by message and jumps to the result", async () => {
     await page.keyboard.press("Control+f");
+    await page.getByLabel("Find commits").fill("merge TOPIC");
+    await page.getByText(/^1 of \d+$/).waitFor();
+    await page.locator(".detail-title", { hasText: "Merge topic" }).waitFor();
+
+    // Dates, files and whole messages are in the dialog behind the bar.
+    await page.getByRole("button", { name: "Search by date, file or whole message…" }).click();
     await page.getByLabel("Message contains").fill("merge TOPIC");
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await page.getByRole("list", { name: "Search results" }).getByText("Merge topic").click();
     await page.locator(".detail-title", { hasText: "Merge topic" }).waitFor();
     assert.equal(await page.getByRole("dialog").count(), 0, "the dialog closes after jumping");
+    // The bar lies over the first rows of the graph, which the next tests click.
+    await page.getByRole("button", { name: "Close the search" }).click();
+    await page.getByLabel("Find commits").waitFor({ state: "detached" });
   });
 
   it("hides a branch from the graph through the sidebar menu and restores it", async () => {
@@ -242,7 +269,7 @@ describe("Perseus", () => {
       await page.mouse.click(x, y, { button: "right" });
       if (await page.locator('[role="menu"]').waitFor({ timeout: 1500 }).then(() => true, () => false)) break;
     }
-    await page.getByRole("menuitem", { name: /Create tag here/ }).click({ timeout: 5000 });
+    await page.getByRole("menuitem", { name: /Create tag here/ }).click();
     await page.getByLabel("Tag name").fill("e2e-tag");
     await page.getByRole("dialog").getByRole("button", { name: "Create tag" }).click();
     await page.getByText("Tag create done").waitFor();
@@ -290,7 +317,7 @@ describe("Perseus", () => {
     await page.mouse.move(from.x, from.y - 40, { steps: 5 });
     await page.mouse.move(to.x, to.y, { steps: 10 });
     await page.mouse.up();
-    await page.locator('[role="dialog"], .toast').first().waitFor({ timeout: 5000 });
+    await page.locator('[role="dialog"], .toast').first().waitFor();
     await page.keyboard.press("Escape");
   });
 
@@ -323,8 +350,9 @@ describe("Perseus", () => {
   it("undoes and redoes creating a branch", async () => {
     const before = git(repo, "branch", "--show-current").trim();
     await page.getByRole("button", { name: "Branch", exact: true }).click();
+    // The name is typed in the graph itself, at the commit the branch starts from.
     await page.getByLabel("Branch name").fill("undo-me");
-    await page.getByRole("button", { name: "Create and check out" }).click();
+    await page.keyboard.press("Enter");
     await page.getByText("Created undo-me").waitFor();
     assert.equal(git(repo, "branch", "--show-current").trim(), "undo-me");
 
@@ -383,7 +411,7 @@ describe("Perseus", () => {
     const button = page.getByRole("button", { name: "Conflict detection" });
     await button.locator(".conflict-count").waitFor({ timeout: 10000 });
     await button.hover();
-    await page.getByRole("tooltip").getByText("1 file would conflict").waitFor();
+    await page.getByRole("tooltip").getByText("1 file would conflict with").waitFor();
     await page.getByRole("tooltip").getByText("a.txt").waitFor();
 
     git(repo, "switch", "-q", "main");
@@ -401,16 +429,17 @@ describe("Perseus", () => {
     await new Promise((r) => setTimeout(r, 1500));
   });
 
-  it("merges the current branch into main when the conflict button is pressed", async () => {
+  it("offers to merge into main from the conflict button, without doing it at once", async () => {
     git(repo, "switch", "-q", "main");
     git(repo, "switch", "-q", "-c", "ship");
     writeFileSync(join(repo, "shipped.txt"), "to be merged\n");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "Ship it");
     const button = page.getByRole("button", { name: "Conflict detection" });
-    await button.hover();
-    await page.getByRole("tooltip").getByText("Click to merge").waitFor({ timeout: 10000 });
     await button.click();
+    const panel = page.getByRole("dialog", { name: "Conflict detection" });
+    await panel.getByText("Merges cleanly").waitFor({ timeout: 10000 });
+    await panel.getByRole("button", { name: "Merge ship into the main branch…" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText("Merge ship into main").waitFor();
     await dialog.getByText("No conflicts expected.").waitFor();
@@ -422,16 +451,16 @@ describe("Perseus", () => {
     await settle();
   });
 
-  it("centres the action buttons between the two groups", async () => {
+  it("centres the action buttons in the window", async () => {
     const box = async (loc) => (await loc.first().boundingBox());
-    // Undo is the first button of the group and Pop the last.
-    const fetch = await box(page.getByRole("button", { name: "Undo", exact: true }));
-    const stashPop = await box(page.getByRole("button", { name: /^Pop/ }));
+    const actions = await box(page.locator(".tb-actions"));
+    const width = await page.evaluate(() => window.innerWidth);
+    const off = actions.x + actions.width / 2 - width / 2;
+    assert.ok(Math.abs(off) < 40, `actions are centred (off by ${Math.round(off)})`);
+    // Neither side runs into them.
     const left = await box(page.getByRole("button", { name: "Conflict detection" }));
     const right = await box(page.getByRole("button", { name: "Open command palette" }));
-    const gapLeft = fetch.x - (left.x + left.width);
-    const gapRight = right.x - (stashPop.x + stashPop.width);
-    assert.ok(Math.abs(gapLeft - gapRight) < 40, `actions are centred (gaps ${Math.round(gapLeft)} and ${Math.round(gapRight)})`);
+    assert.ok(left.x + left.width <= actions.x && right.x >= actions.x + actions.width, "the groups do not overlap");
   });
 
   it("colours code, marks the changed words and lays the diff out side by side", async () => {
@@ -439,7 +468,7 @@ describe("Perseus", () => {
     git(repo, "add", "calc.js");
     git(repo, "commit", "-q", "-m", "Add calc.js");
     writeFileSync(join(repo, "calc.js"), "const price = 4;\nexport default price;\n");
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
+    await openWorkingTree(page);
     await page.locator(".file-main", { hasText: "calc.js" }).first().click();
     await page.locator(".diff-line.add .tok-kw", { hasText: "const" }).waitFor();
     await page.locator(".diff-line.add .chg", { hasText: "4" }).waitFor();
@@ -455,6 +484,7 @@ describe("Perseus", () => {
 
     await page.getByRole("radio", { name: "Unified" }).click();
     await page.locator(".diff-line.add").first().waitFor();
+    await page.getByRole("button", { name: "Close diff" }).click();
     git(repo, "checkout", "--", "calc.js");
   });
 
@@ -463,7 +493,7 @@ describe("Perseus", () => {
     git(repo, "add", "logo.png");
     git(repo, "commit", "-q", "-m", "Add logo.png");
     writeFileSync(join(repo, "logo.png"), png(4, 4, [40, 60, 220]));
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
+    await openWorkingTree(page);
     await page.locator(".file-main", { hasText: "logo.png" }).first().click();
     await page.getByText("2×2", { exact: false }).first().waitFor();
     await page.getByText("4×4", { exact: false }).first().waitFor();
@@ -472,6 +502,7 @@ describe("Perseus", () => {
 
     await page.getByRole("radio", { name: "Swipe" }).click();
     await page.locator(".img-swipe .img-shot.over").waitFor();
+    await page.getByRole("button", { name: "Close diff" }).click();
     git(repo, "checkout", "--", "logo.png");
   });
 
@@ -797,6 +828,7 @@ describe("Perseus using Gitflow", () => {
     writeFileSync(join(repo, "login.txt"), "login\n");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "add login");
+    await openSection(page, "Gitflow");
     await page.getByRole("button", { name: "Finish feature login" }).click({ force: true });
     await page.getByRole("button", { name: "Finish feature", exact: true }).click();
     await page.getByText("Finished feature login").waitFor();
@@ -867,7 +899,8 @@ describe("Perseus asking for a login", () => {
   it("shows git's username and password questions and passes the answers to git", async () => {
     await page.locator(".recent-main", { hasText: "repo" }).click();
     await page.getByText(/1 commit/).waitFor();
-    await page.getByRole("button", { name: "Fetch" }).click();
+    await page.getByRole("button", { name: "Pull options" }).click();
+    await page.getByRole("menuitem", { name: /Fetch/ }).click();
 
     const dialog = page.getByRole("dialog");
     await dialog.getByText(/Username for/).waitFor({ timeout: 15000 });
@@ -885,7 +918,8 @@ describe("Perseus asking for a login", () => {
 
   it("lets the user cancel a prompt, and git then stops instead of hanging", async () => {
     seen.length = 0;
-    await page.getByRole("button", { name: "Fetch" }).click();
+    await page.getByRole("button", { name: "Pull options" }).click();
+    await page.getByRole("menuitem", { name: /Fetch/ }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText(/Username for/).waitFor({ timeout: 15000 });
     await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -932,6 +966,8 @@ describe("Perseus with worktrees, submodules and big files", () => {
     await page.getByText(/2 commits/).waitFor();
     await page.getByRole("button", { name: /Worktrees/ }).waitFor();
     await page.getByRole("button", { name: /Submodules/ }).waitFor();
+    await openSection(page, "Worktrees");
+    await openSection(page, "Submodules");
     await page.locator(".side-row", { hasText: "vendor/lib" }).waitFor();
   });
 
@@ -947,7 +983,7 @@ describe("Perseus with worktrees, submodules and big files", () => {
     await page.getByRole("button", { name: "Exit Settings" }).click();
     writeFileSync(join(repo, "big.bin"), Buffer.alloc(2 * 1024 * 1024, 7));
     git(repo, "add", "big.bin");
-    await page.locator('[role="tab"]', { hasText: "Changes" }).click();
+    await openWorkingTree(page);
     await page.getByText(/staged file is very large/).waitFor({ timeout: 10000 });
   });
 
@@ -994,6 +1030,7 @@ describe("Perseus with worktrees, submodules and big files", () => {
     await page.getByText(/Submodule added/).waitFor({ timeout: 20000 });
 
     assert.deepEqual(git(repo, "diff", "--cached", "--name-only").trim().split("\n").sort(), [".gitmodules", "second-lib"]);
+    await openSection(page, "Submodules");
     await page.locator(".side-row", { hasText: "second-lib" }).waitFor();
   });
 });

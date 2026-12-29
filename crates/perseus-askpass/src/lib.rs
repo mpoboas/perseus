@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 
 pub const ENV_PORT: &str = "PERSEUS_ASKPASS_PORT";
 pub const ENV_TOKEN: &str = "PERSEUS_ASKPASS_TOKEN";
+/// The same kind of server, answering the credential helper instead of asking the user.
+pub const ENV_CREDENTIALS_PORT: &str = "PERSEUS_CREDENTIALS_PORT";
+pub const ENV_CREDENTIALS_TOKEN: &str = "PERSEUS_CREDENTIALS_TOKEN";
 
 /// What kind of answer the prompt expects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +163,14 @@ impl Server {
             ("SSH_ASKPASS_REQUIRE".into(), "force".into()),
             (ENV_PORT.into(), self.port.to_string()),
             (ENV_TOKEN.into(), self.token.clone()),
+        ]
+    }
+
+    /// Environment that lets the credential helper reach this server.
+    pub fn credentials_env(&self) -> Vec<(String, String)> {
+        vec![
+            (ENV_CREDENTIALS_PORT.into(), self.port.to_string()),
+            (ENV_CREDENTIALS_TOKEN.into(), self.token.clone()),
         ]
     }
 

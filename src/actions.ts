@@ -82,7 +82,7 @@ const merge = (src: Endpoint, head: Head): GraphAction => ({
   description:
     "Brings the commits of " +
     `${describe(src)} into ${headLabel(head)}. Git fast-forwards when it can and otherwise ` +
-    "creates a merge commit. If there are conflicts you can resolve them or abort from the Changes tab.",
+    "creates a merge commit. If there are conflicts you can resolve them or abort from the working-tree view.",
   confirmLabel: "Merge",
   run: { type: "git", op: { op: "merge", rev: revOf(src) } },
 });

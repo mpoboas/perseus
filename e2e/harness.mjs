@@ -12,7 +12,9 @@ export const EXE = process.env.PERSEUS_EXE ?? resolve("target/release/perseus.ex
 
 // One global Git configuration for the fixtures and the app alike, so the tests do not depend on
 // the machine's: a CI runner has no identity (every commit the app made failed there) and turns
-// on core.autocrlf, while a developer's own settings could change what the app shows.
+// on core.autocrlf, while a developer's own settings could change what the app shows. The empty
+// credential.helper drops the ones the system set up: Git for Windows brings Git Credential Manager,
+// which git would ask before Perseus and which has kept a fetch waiting on CI.
 const GLOBAL_GITCONFIG = join(mkdtempSync(join(tmpdir(), "perseus-e2e-git-")), "gitconfig");
 writeFileSync(
   GLOBAL_GITCONFIG,
@@ -28,6 +30,8 @@ writeFileSync(
     "\tautocrlf = false",
     "[init]",
     "\tdefaultBranch = main",
+    "[credential]",
+    "\thelper =",
     "",
   ].join("\n"),
 );
@@ -42,6 +46,9 @@ afterEach(async (t) => {
   mkdirSync(SHOTS, { recursive: true });
   const name = `${t.fullName ?? t.name}`.replace(/[^\w.-]+/g, "_").slice(0, 150);
   await currentPage.screenshot({ path: join(SHOTS, `${name}.png`), timeout: 5000 }).catch(() => undefined);
+  // A diff left open by a failed test covers the graph, and every later test would fail with it.
+  const close = currentPage.getByRole("button", { name: "Close diff" });
+  if (await close.isVisible().catch(() => false)) await close.click().catch(() => undefined);
 });
 
 export function git(cwd, ...args) {
@@ -109,10 +116,13 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
   child.on("exit", (code, signal) => (exit = signal ?? code));
   child.on("error", (e) => (exit = e.message));
 
+  // The first launch on a fresh CI machine starts WebView2 cold, which once took longer than the
+  // 20 s this used to wait. An app that has exited is not waited for.
+  const deadline = Date.now() + 90_000;
   let browser;
-  for (let i = 0; i < 100 && !browser; i++) {
+  while (!browser && exit === null && Date.now() < deadline) {
     try {
-      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 15_000 });
     } catch {
       await new Promise((r) => setTimeout(r, 200));
     }
@@ -147,7 +157,7 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
     throw new Error(`could not attach to the app's WebView2\n${details.join("\n")}`);
   }
   let page;
-  for (let i = 0; i < 100 && !page; i++) {
+  while (!page && exit === null && Date.now() < deadline) {
     page = browser
       .contexts()
       .flatMap((c) => c.pages())
@@ -195,6 +205,19 @@ function killTree(child) {
     }
   }
   child.kill();
+}
+
+/** Waits until the graph reports uncommitted changes (the working-tree row's accessible name says how many files). */
+export async function waitForChanges(page, timeout = 30000) {
+  await page.locator('[aria-label^="Uncommitted changes:"]').waitFor({ state: "attached", timeout });
+}
+
+/** Selects the working-tree row at the top of the graph, which shows the staging view. */
+export async function openWorkingTree(page) {
+  await waitForChanges(page);
+  const { x, y } = await rowPoint(page, 0);
+  await page.mouse.click(x, y);
+  await page.locator(".changes").waitFor();
 }
 
 /** Center of display row `i` of the graph (row 0 is the working-tree row when `wip` is set). */

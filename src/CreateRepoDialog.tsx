@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderPlus, HardDrive, TriangleAlert, Upload } from "lucide-react";
 import { FolderField, hostLabel, hostSources, type Source, SourceRail } from "./AccountParts";
-import { type ChosenFolder, type CreateRequest, type HostAccount, hostAccounts, listNamespaces, type Namespace } from "./ipc";
+import { type ChosenFolder, type OAuthKind, type CreateRequest, type HostAccount, hostAccounts, listNamespaces, type Namespace } from "./ipc";
 import { validRepoName } from "./lib/repos";
 import { Button, Dialog, TextField } from "./ui";
 
@@ -10,13 +10,14 @@ interface Props {
   defaultBranch: string;
   onCreate: (request: CreateRequest) => void;
   onProfiles: () => void;
+  onSignIn: (kind: OAuthKind) => void;
   onClose: () => void;
 }
 
 const LOCAL: Source = { id: "local", label: "Local only", icon: HardDrive };
 
 /** Creates a repository in a folder, optionally on GitHub or GitLab as well, with the first commit pushed. */
-export function CreateRepoDialog({ defaultBranch, onCreate, onProfiles, onClose }: Props) {
+export function CreateRepoDialog({ defaultBranch, onCreate, onProfiles, onSignIn, onClose }: Props) {
   const [accounts, setAccounts] = useState<HostAccount[]>([]);
   const [source, setSource] = useState("local");
   const [folder, setFolder] = useState<ChosenFolder | null>(null);
@@ -109,6 +110,16 @@ export function CreateRepoDialog({ defaultBranch, onCreate, onProfiles, onClose 
               <TriangleAlert size={16} />
               <div>
                 <p>Sign in to {hostLabel(account.host)} to publish there.</p>
+                {(account.host === "github.com" || account.host === "gitlab.com") && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={() => onSignIn(account.host === "github.com" ? "github" : "gitlab")}
+                  >
+                    Sign in
+                  </Button>
+                )}{" "}
                 <Button type="button" size="sm" onClick={onProfiles}>
                   Manage profiles
                 </Button>

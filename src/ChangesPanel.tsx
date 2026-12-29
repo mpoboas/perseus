@@ -1,10 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, CheckCircle2, TriangleAlert, ChevronDown, ChevronRight, GitCommitHorizontal, GitMerge, ShieldAlert, Undo2 } from "lucide-react";
+import {
+  CheckCircle2,
+  TriangleAlert,
+  ChevronRight,
+  GitCommitHorizontal,
+  GitMerge,
+  Minus,
+  Plus,
+  ShieldAlert,
+  Trash2,
+  Undo2,
+} from "lucide-react";
+import { FileListItems, FileViewToolbar, type TreeCommand, useFileView } from "./FileList";
 import { FileRow } from "./FileRow";
 import type { DiffTarget, LargeFile, LineStats, RepoStatus, StatusEntry, WorkSide } from "./ipc";
 import { usePref } from "./lib/prefs";
 import { matches, useBindings } from "./lib/shortcuts";
-import { Avatar, Badge, Button, EmptyState, IconButton, Shortcut } from "./ui";
+import { Avatar, Button, EmptyState, IconButton, Shortcut, Tooltip } from "./ui";
+import { Caret, CommitIcon, StashIcon } from "./ui/icons";
 
 interface Props {
   status: RepoStatus | null;
@@ -12,9 +25,13 @@ interface Props {
   activeDiff: DiffTarget | null;
   /** The active profile's identity, or null to use git's own configuration. */
   identity: { name: string; email: string } | null;
+  /** The address in git's own configuration, for the picture when there is no active profile. */
+  gitEmail: string | null;
   onOpenDiff: (t: DiffTarget) => void;
   onStage: (paths: string[]) => void;
   onUnstage: (paths: string[]) => void;
+  /** Kept at the text now in the box, for a stash to be named after. Null when there is nothing the user wrote. */
+  draft?: { current: string | null };
   onCommit: (message: string, amend: boolean, noVerify: boolean) => Promise<boolean>;
   /** Whether the "Skip commit hooks" box starts ticked (Settings → Commit). */
   skipHooksDefault: boolean;
@@ -49,17 +66,14 @@ const COAUTHOR = /^[^<>\r\n]+ <[^<>\s@]+@[^<>\s@]+>$/;
 const paths = (e: StatusEntry): string[] => (e.orig_path ? [e.path, e.orig_path] : [e.path]);
 
 interface Group {
-  id: string;
+  id: "conflicts" | "unstaged" | "staged";
   title: string;
-  side: WorkSide;
   entries: StatusEntry[];
+  side: (e: StatusEntry) => WorkSide;
   code: (e: StatusEntry) => string;
   stats: (e: StatusEntry) => LineStats | null;
-  /** Checked boxes mean "this is in the next commit". */
-  checked: boolean;
-  bulk?: { label: string; run: () => void };
-  /** Throw away local changes to these entries (asks first). */
-  discard?: (entries: StatusEntry[]) => void;
+  empty: string;
+  bulk?: { label: string; tone: "stage" | "unstage"; run: () => void };
 }
 
 export function ChangesPanel({
@@ -67,6 +81,7 @@ export function ChangesPanel({
   busy,
   activeDiff,
   identity,
+  gitEmail,
   onOpenDiff,
   onStage,
   onUnstage,
@@ -78,6 +93,7 @@ export function ChangesPanel({
   onResolve,
   loadLastMessage,
   loadTemplate,
+  draft,
   skipHooksDefault,
   largeFiles,
   onTrackLarge,
@@ -91,7 +107,10 @@ export function ChangesPanel({
   const [coAuthors, setCoAuthors] = useState<string[]>([]);
   const [coInput, setCoInput] = useState("");
   const [coOpen, setCoOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = usePref("changes.optionsOpen", false);
+  const optionsSet = (skipHooks ? 1 : 0) + (coAuthors.length > 0 ? 1 : 0);
   const templateTried = useRef(false);
+  const templateLine = useRef("");
 
   // A repository's commit template pre-fills an empty box once.
   useEffect(() => {
@@ -100,10 +119,22 @@ export function ChangesPanel({
     void loadTemplate().then((t) => {
       if (!t) return;
       const [first, ...rest] = t.replace(/\r/g, "").split("\n");
+      templateLine.current = first;
       setSummary((s) => s || first);
       setDescription((d) => d || rest.join("\n").trim());
     });
   }, [status, loadTemplate]);
+
+  // A template or the message being amended is not a name the user gave to these changes.
+  const own = summary.trim();
+  const ownDraft = own && !amend && own !== templateLine.current.trim() ? own : null;
+  useEffect(() => {
+    if (!draft) return;
+    draft.current = ownDraft;
+    return () => {
+      draft.current = null;
+    };
+  }, [draft, ownDraft]);
 
   /** Amending starts from the previous message instead of an empty box. */
   const toggleAmend = (on: boolean) => {
@@ -125,6 +156,8 @@ export function ChangesPanel({
     setCoInput("");
   };
   const [collapsed, setCollapsed] = usePref<Record<string, boolean>>("changes.collapsed", {});
+  const { view, setView, sort, setSort } = useFileView();
+  const [command, setCommand] = useState<TreeCommand | null>(null);
 
   if (!status) return <EmptyState icon={GitCommitHorizontal} title="No repository" hint="Open a repository to see its changes." />;
 
@@ -133,47 +166,46 @@ export function ChangesPanel({
   const unstaged = status.entries.filter((e) => !e.conflicted && !e.untracked && e.worktree);
   const untracked = status.entries.filter((e) => e.untracked);
 
+  // Untracked files wait to be staged like the modified ones, so they share one list.
+  const unstagedAll = [...unstaged, ...untracked];
+
   const groups: Group[] = [
     {
       id: "conflicts",
       title: "Conflicts",
-      side: "unstaged",
       entries: conflicted,
+      side: () => "unstaged",
       code: () => "U",
       stats: () => null,
-      checked: false,
-    },
-    {
-      id: "staged",
-      title: "Staged",
-      side: "staged",
-      entries: staged,
-      code: (e) => e.index ?? "?",
-      stats: (e) => e.index_stats,
-      checked: true,
-      bulk: { label: "Unstage all", run: () => onUnstage(staged.flatMap(paths)) },
+      empty: "",
     },
     {
       id: "unstaged",
-      title: "Changes",
-      side: "unstaged",
-      entries: unstaged,
-      code: (e) => e.worktree ?? "?",
-      stats: (e) => e.worktree_stats,
-      checked: false,
-      bulk: { label: "Stage all", run: () => onStage(unstaged.map((e) => e.path)) },
-      discard: (es) => onDiscard(es.map((e) => e.path), false),
+      title: "Unstaged Files",
+      entries: unstagedAll,
+      side: (e) => (e.untracked ? "untracked" : "unstaged"),
+      code: (e) => (e.untracked ? "?" : (e.worktree ?? "?")),
+      stats: (e) => (e.untracked ? null : e.worktree_stats),
+      empty: "No unstaged files",
+      bulk: {
+        label: "Stage All Changes",
+        tone: "stage",
+        run: () => onStage(unstagedAll.map((e) => e.path)),
+      },
     },
     {
-      id: "untracked",
-      title: "Untracked",
-      side: "untracked",
-      entries: untracked,
-      code: () => "?",
-      stats: () => null,
-      checked: false,
-      bulk: { label: "Stage all", run: () => onStage(untracked.map((e) => e.path)) },
-      discard: (es) => onDiscard(es.map((e) => e.path), true),
+      id: "staged",
+      title: "Staged Files",
+      entries: staged,
+      side: () => "staged",
+      code: (e) => e.index ?? "?",
+      stats: (e) => e.index_stats,
+      empty: "No staged files",
+      bulk: {
+        label: "Unstage All Changes",
+        tone: "unstage",
+        run: () => onUnstage(staged.flatMap(paths)),
+      },
     },
   ];
 
@@ -182,6 +214,15 @@ export function ChangesPanel({
 
   const hasSummary = summary.trim().length > 0;
   const canCommit = !busy && hasSummary && (staged.length > 0 || amend) && conflicted.length === 0;
+  // Why the big button is off: it says so itself.
+  const blocker =
+    conflicted.length > 0
+      ? "Resolve Conflicts to Commit"
+      : staged.length === 0 && !amend
+        ? "Stage Changes to Commit"
+        : !hasSummary
+          ? "Type a Message to Commit"
+          : null;
   // Trailers go in their own paragraph at the end, as git expects.
   const trailers = coAuthors.map((c) => `Co-authored-by: ${c}`).join("\n");
   const body = [description.trim(), trailers].filter(Boolean).join("\n\n");
@@ -204,14 +245,38 @@ export function ChangesPanel({
     }
   };
 
+  const plural = (n: number) => `${n} File${n === 1 ? "" : "s"}`;
   const commitLabel = amend
-    ? "Amend last commit"
+    ? staged.length > 0
+      ? `Amend Previous Commit with ${plural(staged.length)}`
+      : "Amend Previous Commit"
     : staged.length > 0
-      ? `Commit ${staged.length} file${staged.length === 1 ? "" : "s"}${status.branch ? ` to ${status.branch}` : ""}`
-      : "Commit";
+      ? `Commit Changes to ${plural(staged.length)}`
+      : "Commit Changes";
 
   return (
     <div className="changes">
+      <div className="changes-head">
+        <IconButton
+          icon={Trash2}
+          label={unstaged.length === 0 && untracked.length > 0 ? "Delete all untracked files" : "Discard all changes"}
+          size="sm"
+          className="discard-all"
+          disabled={busy || unstagedAll.length === 0}
+          onClick={() => (unstaged.length > 0 ? onDiscard(unstaged.map((e) => e.path), false) : onDiscard(untracked.map((e) => e.path), true))}
+        />
+        <span className="changes-title">
+          {status.entries.length} file change{status.entries.length === 1 ? "" : "s"} on{" "}
+          <span className="branch-tag" title={status.branch ?? undefined}>
+            {status.branch ?? "detached HEAD"}
+          </span>
+        </span>
+        <Tooltip label={identity ? `Committing as ${identity.name} <${identity.email}>` : "Committing as your Git default identity"}>
+          <span className="identity">
+            {identity ? <Avatar name={identity.name} email={identity.email} size={22} /> : <Avatar name="Git" email={gitEmail ?? undefined} size={22} />}
+          </span>
+        </Tooltip>
+      </div>
       <div className="changes-scroll">
         {status.operation && (
           <div className="op-banner" role="status">
@@ -235,91 +300,110 @@ export function ChangesPanel({
           </div>
         )}
 
-        {status.entries.length > 0 && !status.operation && (
-          <div className="changes-tools">
-            <Button size="sm" variant="ghost" icon={Archive} disabled={busy} onClick={onStash}>
-              Stash changes…
-            </Button>
-          </div>
-        )}
-
         {status.entries.length === 0 && !status.operation && (
           <EmptyState icon={CheckCircle2} title="Working tree clean" hint="Nothing to commit. Edit a file and it will show up here." />
         )}
 
+        <FileViewToolbar
+          view={view}
+          setView={setView}
+          sort={sort}
+          setSort={setSort}
+          onCommand={(type) => setCommand((c) => ({ type, n: (c?.n ?? 0) + 1 }))}
+        />
+
         {groups.map((g) => {
-          if (g.entries.length === 0) return null;
+          if (g.id === "conflicts" && g.entries.length === 0) return null;
           const open = !collapsed[g.id];
+          const renderFile = (e: StatusEntry, o: { depth: number; nameOnly: boolean }) => {
+            const side = g.side(e);
+            return (
+              <FileRow
+                key={`${g.id}:${e.path}`}
+                path={e.path}
+                origPath={e.orig_path}
+                code={g.code(e)}
+                stats={g.stats(e)}
+                active={isActive(side, e)}
+                nameOnly={o.nameOnly}
+                depth={o.depth}
+                onOpen={() =>
+                  onOpenDiff({
+                    kind: "work",
+                    side,
+                    path: e.path,
+                    orig: side === "staged" ? e.orig_path : null,
+                  })
+                }
+                trailing={
+                  g.id === "conflicts" ? (
+                    <Button size="sm" variant="primary" disabled={busy} onClick={() => onResolve(e.path)}>
+                      Resolve…
+                    </Button>
+                  ) : (
+                    <span className="row-actions">
+                      {g.id === "unstaged" && (
+                        <IconButton
+                          icon={Undo2}
+                          label={`Discard changes to ${e.path}`}
+                          size="sm"
+                          className="row-action"
+                          disabled={busy}
+                          onClick={() => onDiscard([e.path], !!e.untracked)}
+                        />
+                      )}
+                      <IconButton
+                        icon={g.id === "staged" ? Minus : Plus}
+                        label={`${g.id === "staged" ? "Unstage" : "Stage"} ${e.path}`}
+                        size="sm"
+                        className="row-action"
+                        disabled={busy}
+                        onClick={() => (g.id === "staged" ? onUnstage(paths(e)) : onStage([e.path]))}
+                      />
+                    </span>
+                  )
+                }
+              />
+            );
+          };
           return (
-            <section key={g.id} className="change-group">
+            <section key={g.id} className="change-group" aria-label={g.title}>
               <div className="group-head">
                 <button className="group-toggle" aria-expanded={open} onClick={() => setCollapsed((c) => ({ ...c, [g.id]: open }))}>
-                  {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                  <span>{g.title}</span>
-                  <Badge tone={g.id === "conflicts" ? "danger" : "neutral"}>{g.entries.length}</Badge>
+                  <Caret open={open} size={10} />
+                  <span>
+                    {g.title} ({g.entries.length})
+                  </span>
                 </button>
-                {g.bulk && (
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={g.bulk.run}>
+                {g.id === "conflicts" && <ShieldAlert size={14} className="conflict-icon" />}
+                {g.id === "unstaged" && untracked.length > 0 && unstaged.length > 0 && (
+                  <IconButton
+                    icon={Trash2}
+                    label="Delete all untracked files"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      onDiscard(
+                        untracked.map((e) => e.path),
+                        true,
+                      )
+                    }
+                  />
+                )}
+                {g.bulk && g.entries.length > 0 && (
+                  <Button size="sm" className={`btn-${g.bulk.tone}`} disabled={busy} onClick={g.bulk.run}>
                     {g.bulk.label}
                   </Button>
                 )}
-                {g.discard && (
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => g.discard?.(g.entries)}>
-                    Discard all
-                  </Button>
-                )}
-                {g.id === "conflicts" && <ShieldAlert size={14} className="conflict-icon" />}
               </div>
-              {open && (
-                <ul className="file-list">
-                  {g.entries.map((e) => (
-                    <FileRow
-                      key={`${g.id}:${e.path}`}
-                      path={e.path}
-                      origPath={e.orig_path}
-                      code={g.code(e)}
-                      stats={g.stats(e)}
-                      active={isActive(g.side, e)}
-                      onOpen={() =>
-                        onOpenDiff({
-                          kind: "work",
-                          side: g.side,
-                          path: e.path,
-                          orig: g.side === "staged" ? e.orig_path : null,
-                        })
-                      }
-                      leading={
-                        g.id === "conflicts" ? undefined : (
-                          <input
-                            type="checkbox"
-                            className="stage-check"
-                            checked={g.checked}
-                            disabled={busy}
-                            aria-label={`${g.checked ? "Unstage" : "Stage"} ${e.path}`}
-                            onChange={() => (g.checked ? onUnstage(paths(e)) : onStage([e.path]))}
-                          />
-                        )
-                      }
-                      trailing={
-                        g.id === "conflicts" ? (
-                          <Button size="sm" variant="primary" disabled={busy} onClick={() => onResolve(e.path)}>
-                            Resolve…
-                          </Button>
-                        ) : g.discard ? (
-                          <IconButton
-                            icon={Undo2}
-                            label={`Discard changes to ${e.path}`}
-                            size="sm"
-                            className="row-action"
-                            disabled={busy}
-                            onClick={() => g.discard?.([e])}
-                          />
-                        ) : undefined
-                      }
-                    />
-                  ))}
-                </ul>
-              )}
+              {open &&
+                (g.entries.length === 0 ? (
+                  <p className="muted small group-empty">{g.empty}</p>
+                ) : (
+                  <ul className="file-list">
+                    <FileListItems items={g.entries} view={view} sort={sort} statusOf={g.code} command={command} renderFile={renderFile} />
+                  </ul>
+                ))}
             </section>
           );
         })}
@@ -332,42 +416,45 @@ export function ChangesPanel({
           void submit();
         }}
       >
-        <div className="identity" title="Change the active profile from the toolbar">
-          {identity ? <Avatar name={identity.name} email={identity.email} size={20} /> : <Avatar name="Git" size={20} />}
-          <span>
-            Committing as <strong>{identity ? identity.name : "your Git default identity"}</strong>
-            {identity && <span className="muted"> &lt;{identity.email}&gt;</span>}
+        <div className="composer-tabs">
+          <span className="composer-tab">
+            <CommitIcon size={16} /> Commit
           </span>
+          <IconButton icon={StashIcon} label="Stash changes…" disabled={busy || status.entries.length === 0 || !!status.operation} onClick={onStash} />
         </div>
-        <div className="summary-wrap">
-          <input
-            className="input"
-            placeholder="Summary"
-            aria-label="Commit summary"
-            value={summary}
-            onChange={(e) => setSummary(e.target.value)}
+        <label className="check-row">
+          <input type="checkbox" checked={amend} onChange={(e) => toggleAmend(e.target.checked)} /> Amend previous commit
+        </label>
+        <div className="message-box">
+          <div className="summary-wrap">
+            <input
+              placeholder="Commit summary"
+              aria-label="Commit summary"
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              onKeyDown={onKey}
+            />
+            <span
+              className={summary.length > SUMMARY_SOFT_LIMIT ? "counter over" : "counter"}
+              title={`A summary reads best within ${SUMMARY_SOFT_LIMIT} characters`}
+            >
+              {SUMMARY_SOFT_LIMIT - summary.length}
+            </span>
+          </div>
+          <textarea
+            placeholder="Description"
+            aria-label="Commit description"
+            rows={4}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
             onKeyDown={onKey}
           />
-          <span className={summary.length > SUMMARY_SOFT_LIMIT ? "counter over" : "counter"}>
-            {summary.length}/{SUMMARY_SOFT_LIMIT}
-          </span>
         </div>
-        <textarea
-          className="textarea"
-          placeholder="Description (optional)"
-          aria-label="Commit description"
-          rows={3}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          onKeyDown={onKey}
-        />
         {largeFiles.length > 0 && (
           <div className="callout callout-warn" role="alert">
             <TriangleAlert size={16} />
             <div>
-              <strong>
-                {largeFiles.length === 1 ? "A staged file is" : `${largeFiles.length} staged files are`} very large
-              </strong>
+              <strong>{largeFiles.length === 1 ? "A staged file is" : `${largeFiles.length} staged files are`} very large</strong>
               <ul className="large-files">
                 {largeFiles.slice(0, 3).map((f) => (
                   <li key={f.path}>
@@ -384,9 +471,12 @@ export function ChangesPanel({
             </div>
           </div>
         )}
-        <label className="check-row">
-          <input type="checkbox" checked={amend} onChange={(e) => toggleAmend(e.target.checked)} /> Amend the last commit
-        </label>
+        <button type="button" className="options-toggle" aria-expanded={optionsOpen} onClick={() => setOptionsOpen((o) => !o)}>
+          <ChevronRight size={15} className={optionsOpen ? "turned" : undefined} /> Commit options
+          {optionsSet > 0 && <span className="muted"> ({optionsSet} on)</span>}
+        </button>
+        {optionsOpen && (
+          <div className="commit-options">
         <label className="check-row" title="Runs git commit --no-verify: pre-commit and commit-msg hooks are skipped">
           <input type="checkbox" checked={skipHooks} onChange={(e) => setSkipHooks(e.target.checked)} /> Skip commit hooks
           {skipHooks && <span className="warn-text"> · checks like linters will not run</span>}
@@ -428,11 +518,12 @@ export function ChangesPanel({
             </>
           )}
         </div>
-        <Button type="submit" variant="primary" disabled={!canCommit} className="commit-btn">
-          {commitLabel}
-          {commitKeys[0] && <Shortcut keys={commitKeys[0]} />}
+          </div>
+        )}
+        <Button type="submit" icon={CommitIcon} disabled={!canCommit} className="commit-btn">
+          {blocker ?? commitLabel}
+          {!blocker && commitKeys[0] && <Shortcut keys={commitKeys[0]} />}
         </Button>
-        {conflicted.length > 0 && <p className="muted small">Resolve the conflicts before committing.</p>}
       </form>
     </div>
   );

@@ -5,3 +5,5 @@ export { Menu, MenuButton, type MenuItem } from "./Menu";
 export { Splitter } from "./Splitter";
 export { ToastProvider, useToast } from "./Toast";
 export { Tooltip } from "./Tooltip";
+export { Popover, PopoverButton } from "./Popover";
+export { ProfilePicture } from "./ProfilePicture";

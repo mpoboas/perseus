@@ -1,44 +1,34 @@
 import { useState } from "react";
 import {
-  ArrowDown,
   ArrowDownToLine,
-  ArrowUp,
   ArrowUpFromLine,
-  ArchiveRestore,
-  Redo2,
-  Undo2,
-  GitBranchPlus,
-  ChevronDown,
+  RotateCcw,
+  RotateCw,
   ChevronRight,
-  CircleHelp,
   Clock,
   Cloud,
   FolderOpen,
   GitBranch,
-  Monitor,
-  Moon,
+  GitPullRequest,
   PanelLeft,
-  RefreshCw,
   Search,
-  Sun,
-  Users,
+  Terminal,
+  WandSparkles,
   X,
-  Archive,
   Download,
   Eye,
-  Pin,
-  Settings,
   FolderPlus,
   Star,
 } from "lucide-react";
 import { ConflictButton } from "./ConflictButton";
-import type { ProfilesSnapshot, PullMode, RecentRepo, RefInfo, RepoInfo, RepoStatus } from "./ipc";
-import { type Key, useT } from "./i18n";
+import type { PullRequest, RecentRepo, RefInfo, RepoInfo, RepoStatus } from "./ipc";
+import { useT } from "./i18n";
+import { type PullDefault, PullMenu, pullLabel } from "./PullMenu";
 import { undoName } from "./lib/format";
 import { repoLabel, splitRecents } from "./lib/repos";
 import { bindingText, useBindings } from "./lib/shortcuts";
-import type { ThemePref } from "./lib/theme";
-import { Avatar, Button, IconButton, MenuButton, type MenuItem, Shortcut, Tooltip } from "./ui";
+import { Button, IconButton, Menu, Tooltip } from "./ui";
+import { PopIcon, StashIcon } from "./ui/icons";
 import { Picker } from "./ui/Picker";
 
 interface Props {
@@ -48,26 +38,27 @@ interface Props {
   loading: boolean;
   recents: RecentRepo[];
   refs: RefInfo[];
-  profiles: ProfilesSnapshot | null;
   sidebarOpen: boolean;
-  theme: ThemePref;
   onToggleSidebar: () => void;
   onOpen: () => void;
   onOpenRecent: (path: string) => void;
   onToggleFavorite: (path: string, favorite: boolean) => void;
   /** Switches to a branch (a remote one gets a tracking branch). */
   onCheckout: (r: RefInfo) => void;
-  onFetch: () => void;
-  onPull: () => void;
+  /** Fetches or pulls, the way asked for. */
+  onPull: (how: PullDefault) => void;
   onPush: () => void;
-  /** The default for the Pull button: refuse, merge or rebase when history has diverged. */
-  pullMode: PullMode;
-  onPullMode: (m: PullMode) => void;
+  /** What the Pull button does when it is pressed. */
+  pullMode: PullDefault;
+  onPullMode: (m: PullDefault) => void;
   /** "force" pushes with a lease (confirmed first), "tags" pushes all tags. */
   onPushVariant: (v: "force" | "tags") => void;
+  /** Puts everything aside at once, named after the text in the commit box. */
   onStash: () => void;
+  /** Asks for a message first. */
+  onStashAs: () => void;
   onNewBranch: () => void;
-  /** The conflict button: merge the current branch into the main branch (`ref` is the branch it was checked against). */
+  /** From the conflict button: merge the current branch into the main branch (`ref` is the branch it was checked against). */
   onMergeIntoMain: (branch: string, ref: string) => void;
   /** What the next undo or redo would act on (null when there is nothing to do). */
   undoLabel: string | null;
@@ -84,28 +75,23 @@ interface Props {
   onClearFilter: () => void;
   onPalette: () => void;
   onCancelLoad: () => void;
-  onProfiles: () => void;
-  onSwitchProfile: (id: string | null) => void;
-  /** Remember the active profile for this repository. */
-  onPinProfile: () => void;
-  onTheme: (t: ThemePref) => void;
-  onShortcuts: () => void;
-  onPreferences: () => void;
+  /** Searches the commits. */
+  onSearch: () => void;
+  searching: boolean;
+  onTerminal: () => void;
+  /** The open pull request of the current branch, if there is one. */
+  pr: PullRequest | null;
+  onOpenPr: (pr: PullRequest) => void;
+  onPrMenu: (pr: PullRequest, x: number, y: number) => void;
 }
-
-const THEME_ITEMS = [
-  { id: "system", label: "tb.themeSystem", icon: Monitor },
-  { id: "light", label: "tb.themeLight", icon: Sun },
-  { id: "dark", label: "tb.themeDark", icon: Moon },
-] as const satisfies readonly { id: ThemePref; label: Key; icon: typeof Sun }[];
 
 export function Toolbar(p: Props) {
   const t = useT();
   const keys = useBindings();
   const { repo, status, busy } = p;
   const publish = !!status?.branch && !status.upstream;
-  const activeProfile = p.profiles?.profiles.find((x) => x.id === p.profiles?.active) ?? null;
-
+  const [stashMenu, setStashMenu] = useState<{ x: number; y: number } | null>(null);
+  const [pushMenu, setPushMenu] = useState<{ x: number; y: number } | null>(null);
   const [showAllRepos, setShowAllRepos] = useState(false);
   const recentRepos = p.recents.filter((r) => r.exists && r.path !== repo?.path);
   const listed = repo ? p.recents.find((r) => r.path === repo.path) : undefined;
@@ -116,29 +102,15 @@ export function Toolbar(p: Props) {
     (r) => r.kind === "remote" && !r.name.endsWith("/HEAD") && !localBranches.some((l) => l.name === r.name.split("/").slice(1).join("/")),
   );
 
-  const profileItems: MenuItem[] = [
-    { id: "sec", section: t("tb.commitAs") },
-    { id: "p:", label: t("tb.systemDefault"), checked: !p.profiles?.active },
-    ...(p.profiles?.profiles.map(
-      (x): MenuItem => ({ id: `p:${x.id}`, label: x.name, hint: x.user_email, checked: x.id === p.profiles?.active }),
-    ) ?? []),
-    { id: "sep", separator: true },
-    ...(repo && activeProfile ? ([{ id: "pin", label: t("tb.alwaysUse", { profile: activeProfile.name, repo: repo.name }), icon: Pin }] as MenuItem[]) : []),
-    { id: "manage", label: t("tb.manageProfiles"), icon: Users },
-  ];
-
-  const themeItems: MenuItem[] = THEME_ITEMS.map((x) => ({ id: x.id, label: t(x.label), icon: x.icon, checked: p.theme === x.id }));
-  const ThemeIcon = THEME_ITEMS.find((t) => t.id === p.theme)?.icon ?? Monitor;
-
   return (
     <header className="toolbar">
       <div className="tb-group tb-left">
-        {repo && (
+        {/* The sidebar folds itself; this button only brings it back once it is hidden altogether. */}
+        {repo && !p.sidebarOpen && (
           <IconButton
             icon={PanelLeft}
-            label={t(p.sidebarOpen ? "tb.hideSidebar" : "tb.showSidebar")}
+            label={t("tb.showSidebar")}
             shortcut={keys.sidebar[0]}
-            active={p.sidebarOpen}
             onClick={p.onToggleSidebar}
           />
         )}
@@ -146,6 +118,7 @@ export function Toolbar(p: Props) {
           caption={t("tb.captionRepository")}
           value={repoName}
           ariaLabel={t("tb.switchRepository")}
+          tooltip={repo?.path}
           disabled={busy}
           placeholder={t("tb.search")}
           width={290}
@@ -240,16 +213,9 @@ export function Toolbar(p: Props) {
             );
           }}
         </Picker>
-        {repo && p.filterCount > 0 && (
-          <button className="chip filter-chip" onClick={p.onClearFilter} title={t("tb.showAllBranches")}>
-            <Eye size={13} />
-            <span className="chip-text">{t("tb.graphFiltered", { count: p.filterCount })}</span>
-            <X size={12} />
-          </button>
-        )}
         {repo && status && (
           <>
-            <ChevronRight size={15} className="pk-sep" aria-hidden="true" />
+            <ChevronRight size={22} strokeWidth={1.5} className="pk-sep" aria-hidden="true" />
             <Picker
               caption={t("tb.captionBranch")}
               value={status.branch ?? t("tb.detachedHead")}
@@ -258,22 +224,6 @@ export function Toolbar(p: Props) {
               disabled={busy}
               placeholder={t("tb.search")}
               width={270}
-              extra={
-                <>
-                  {status.upstream && status.ahead > 0 && (
-                    <span className="ab ahead">
-                      <ArrowUp size={11} />
-                      {status.ahead}
-                    </span>
-                  )}
-                  {status.upstream && status.behind > 0 && (
-                    <span className="ab behind">
-                      <ArrowDown size={11} />
-                      {status.behind}
-                    </span>
-                  )}
-                </>
-              }
             >
               {({ query, close }) => {
                 const q = query.toLowerCase();
@@ -307,146 +257,148 @@ export function Toolbar(p: Props) {
                 );
               }}
             </Picker>
-            <ConflictButton repoId={repo.id} branch={status.branch} refs={p.refs} onMerge={p.onMergeIntoMain} disabled={busy} />
+            <ConflictButton repoId={repo.id} branch={status.branch} refs={p.refs} pr={p.pr} onOpenPr={p.onOpenPr} onMerge={p.onMergeIntoMain} disabled={busy} />
+            {p.pr && (
+              <Tooltip label={p.pr.title}>
+                <button
+                  className={p.pr.draft ? "pr-pill draft" : "pr-pill"}
+                  aria-label={t("tb.pullRequest", { number: p.pr.number })}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    if (p.pr) p.onPrMenu(p.pr, r.left, r.bottom + 6);
+                  }}
+                >
+                  <GitPullRequest size={14} />#{p.pr.number}
+                </button>
+              </Tooltip>
+            )}
           </>
         )}
+        {repo && p.filterCount > 0 && (
+          <button className="chip filter-chip" onClick={p.onClearFilter} title={t("tb.showAllBranches")}>
+            <Eye size={13} />
+            <span className="chip-text">{t("tb.graphFiltered", { count: p.filterCount })}</span>
+            <X size={12} />
+          </button>
+        )}
       </div>
-
-      <div className="tb-spacer" />
 
       {repo && (
         <div className="tb-group tb-actions" role="group" aria-label={t("tb.remoteActions")}>
           <Tooltip label={p.undoLabel ? `${t("tb.undoNamed", { what: undoName(p.undoLabel) })}${keys.undo[0] ? ` (${bindingText(keys.undo[0])})` : ""}` : t("tb.nothingToUndo")}>
-            <Button icon={Undo2} disabled={busy || !p.undoLabel} onClick={p.onUndo}>
+            <Button variant="tool" icon={RotateCcw} disabled={busy || !p.undoLabel} onClick={p.onUndo}>
               {t("tb.undo")}
             </Button>
           </Tooltip>
           <Tooltip label={p.redoLabel ? `${t("tb.redoNamed", { what: undoName(p.redoLabel) })}${keys.redo[0] ? ` (${bindingText(keys.redo[0])})` : ""}` : t("tb.nothingToRedo")}>
-            <Button icon={Redo2} disabled={busy || !p.redoLabel} onClick={p.onRedo}>
+            <Button variant="tool" icon={RotateCw} disabled={busy || !p.redoLabel} onClick={p.onRedo}>
               {t("tb.redo")}
             </Button>
           </Tooltip>
-          <div className="tb-sep" aria-hidden="true" />
-          <Tooltip label={t("tb.fetchTip")}>
-            <Button icon={RefreshCw} disabled={busy} onClick={p.onFetch}>
-              {t("tb.fetch")}
-            </Button>
-          </Tooltip>
           <div className="split-btn">
-            <Tooltip
-              label={
-                status?.upstream
-                  ? t({ ff_only: "tb.pullFf", merge: "tb.pullMerge", rebase: "tb.pullRebase" }[p.pullMode] as Key)
-                  : t("tb.noUpstreamToPull")
-              }
-            >
-              <Button icon={ArrowDownToLine} disabled={busy || !status?.upstream} onClick={p.onPull}>
-                {t("tb.pull")}
+            <Tooltip label={t(p.pullMode === "fetch" || status?.upstream ? pullLabel(p.pullMode) : "tb.noUpstreamToPull")}>
+              <Button variant="tool" icon={ArrowDownToLine} disabled={busy || (p.pullMode !== "fetch" && !status?.upstream)} onClick={() => p.onPull(p.pullMode)}>
+                {t(p.pullMode === "fetch" ? "tb.fetch" : "tb.pull")}
                 {!!status?.behind && <span className="count-pill">{status.behind}</span>}
               </Button>
             </Tooltip>
-            <MenuButton
-              align="end"
-              minWidth={250}
-              items={[
-                { id: "sec", section: t("tb.pullWhenDiverged") },
-                { id: "ff_only", label: t("tb.pullRefuse"), checked: p.pullMode === "ff_only" },
-                { id: "merge", label: t("tb.pullMergeCommit"), checked: p.pullMode === "merge" },
-                { id: "rebase", label: t("tb.pullRebaseMine"), checked: p.pullMode === "rebase" },
-              ]}
-              onPick={(id) => p.onPullMode(id as PullMode)}
-              render={({ open: _open, ...props }) => (
-                <IconButton icon={ChevronDown} label={t("tb.pullOptions")} size="md" disabled={busy} {...props} />
-              )}
-            />
+            <PullMenu value={p.pullMode} disabled={busy} canPull={!!status?.upstream} onDefault={p.onPullMode} onRun={p.onPull} />
           </div>
-          <div className="split-btn">
-            <Tooltip label={publish ? t("tb.publishTip") : status?.upstream ? t("tb.pushTo", { upstream: status.upstream }) : t("tb.push")}>
-              <Button icon={ArrowUpFromLine} disabled={busy || !status?.branch} onClick={p.onPush}>
-                {t(publish ? "tb.publish" : "tb.push")}
-                {!!status?.ahead && status.upstream && <span className="count-pill">{status.ahead}</span>}
-              </Button>
-            </Tooltip>
-            <MenuButton
-              align="end"
-              minWidth={250}
+          <Tooltip
+            label={publish ? t("tb.publishTip") : status?.upstream ? t("tb.pushTo", { upstream: status.upstream }) : t("tb.push")}
+          >
+            <Button
+              variant="tool"
+              icon={ArrowUpFromLine}
+              disabled={busy || !status?.branch}
+              onClick={p.onPush}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setPushMenu({ x: e.clientX, y: e.clientY });
+              }}
+            >
+              {t(publish ? "tb.publish" : "tb.push")}
+              {!!status?.ahead && status.upstream && <span className="count-pill">{status.ahead}</span>}
+            </Button>
+          </Tooltip>
+          {pushMenu && (
+            <Menu
+              x={pushMenu.x}
+              y={pushMenu.y}
               items={[
                 { id: "force", label: t("tb.forcePush"), danger: true, disabled: !status?.upstream },
                 { id: "tags", label: t("tb.pushTags") },
               ]}
-              onPick={(id) => p.onPushVariant(id as "force" | "tags")}
-              render={({ open: _open, ...props }) => (
-                <IconButton icon={ChevronDown} label={t("tb.pushOptions")} size="md" disabled={busy || !status?.branch} {...props} />
-              )}
+              onClose={() => setPushMenu(null)}
+              onPick={(id) => {
+                setPushMenu(null);
+                p.onPushVariant(id as "force" | "tags");
+              }}
             />
-          </div>
-          <div className="tb-sep" aria-hidden="true" />
+          )}
           <Tooltip label={t("tb.branchTip")}>
-            <Button icon={GitBranchPlus} disabled={busy} onClick={p.onNewBranch}>
+            <Button variant="tool" icon={GitBranch} disabled={busy} onClick={p.onNewBranch}>
               {t("tb.branch")}
             </Button>
           </Tooltip>
           <Tooltip label={t("tb.stashTip")}>
-            <Button icon={Archive} disabled={busy || !status?.entries.length} onClick={p.onStash}>
+            <Button
+              variant="tool"
+              icon={StashIcon}
+              disabled={busy || !status?.entries.length}
+              onClick={p.onStash}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setStashMenu({ x: e.clientX, y: e.clientY });
+              }}
+            >
               {t("tb.stash")}
             </Button>
           </Tooltip>
+          {stashMenu && (
+            <Menu
+              x={stashMenu.x}
+              y={stashMenu.y}
+              items={[{ id: "as", label: t("tb.stashAs") }]}
+              onClose={() => setStashMenu(null)}
+              onPick={() => {
+                setStashMenu(null);
+                p.onStashAs();
+              }}
+            />
+          )}
           <Tooltip label={t(p.stashCount > 0 ? "tb.popTip" : "tb.noStashes")}>
-            <Button icon={ArchiveRestore} disabled={busy || p.stashCount === 0} onClick={p.onPop}>
+            <Button variant="tool" icon={PopIcon} disabled={busy || p.stashCount === 0} onClick={p.onPop}>
               {t("tb.pop")}
-              {p.stashCount > 0 && <span className="count-pill">{p.stashCount}</span>}
+            </Button>
+          </Tooltip>
+          <div className="tb-sep" aria-hidden="true" />
+          <Tooltip label={t("tb.terminalTip")}>
+            <Button variant="tool" icon={Terminal} onClick={p.onTerminal}>
+              {t("tb.terminal")}
             </Button>
           </Tooltip>
           {p.loading && (
-            <Button variant="ghost" icon={X} onClick={p.onCancelLoad}>
+            <Button variant="tool" icon={X} onClick={p.onCancelLoad}>
               {t("tb.stopLoading")}
             </Button>
           )}
         </div>
       )}
 
-      <div className="tb-spacer" />
-
-      <div className="tb-group">
-        <button className="search-btn" onClick={p.onPalette} aria-label={t("tb.openPalette")}>
-          <Search size={14} />
-          <span>{t("tb.searchCommands")}</span>
-          {keys.palette[0] && <Shortcut keys={keys.palette[0]} />}
-        </button>
-
-        <MenuButton
-          items={profileItems}
-          align="end"
-          minWidth={260}
-          onPick={(id) => {
-            if (id === "manage") p.onProfiles();
-            else if (id === "pin") p.onPinProfile();
-            else if (id.startsWith("p:")) p.onSwitchProfile(id.slice(2) || null);
-          }}
-          render={({ open, ...props }) => (
-            <button className={open ? "chip-btn open" : "chip-btn"} disabled={busy} aria-label={t("tb.activeProfile")} {...props}>
-              <Avatar name={activeProfile?.user_name ?? "Git"} email={activeProfile?.user_email} size={20} />
-              <span className="chip-text">{activeProfile ? activeProfile.name : t("tb.systemDefault")}</span>
-              <ChevronDown size={13} />
-            </button>
-          )}
-        />
-
-        <MenuButton
-          items={themeItems}
-          align="end"
-          minWidth={160}
-          onPick={(id) => p.onTheme(id as ThemePref)}
-          render={({ open: _open, ...props }) => (
-            <Tooltip label={t("tb.theme")}>
-              <button className="icon-btn" aria-label={t("tb.theme")} {...props}>
-                <ThemeIcon size={16} />
-              </button>
-            </Tooltip>
-          )}
-        />
-        <IconButton icon={CircleHelp} label={t("tb.shortcuts")} shortcut={keys.help[0]} onClick={p.onShortcuts} />
-        <IconButton icon={Settings} label={t("tb.settings")} shortcut={keys.settings[0]} onClick={p.onPreferences} />
+      <div className="tb-group tb-right">
+        <Tooltip label={t("tb.openPalette")} shortcut={keys.palette[0]}>
+          <Button variant="tool" icon={WandSparkles} aria-label={t("tb.openPalette")} onClick={p.onPalette}>
+            {t("tb.actions")}
+          </Button>
+        </Tooltip>
+        {repo && (
+          <Tooltip label={t("tb.searchCommits")} shortcut={keys.search[0]}>
+            <Button variant="tool" icon={Search} aria-label={t("tb.searchCommits")} aria-pressed={p.searching} onClick={p.onSearch}>
+              {t("tb.search")}
+            </Button>
+          </Tooltip>
+        )}
       </div>
     </header>
   );

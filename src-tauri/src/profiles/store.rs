@@ -1,10 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use perseus_credentials::refresh::Fresh;
 use perseus_credentials::{Credential, SecretStore, validate};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, Result};
+use crate::git::cli::Git;
+use crate::profiles::gitconfig::GitIdentity;
 use crate::profiles::overrides::helper_path;
 
 /// Non-secret half of a stored credential; the token itself is only in the keychain.
@@ -33,6 +36,9 @@ pub struct Profile {
     pub signing_key: Option<String>,
     #[serde(default)]
     pub credentials: Vec<CredentialMeta>,
+    /// The picture the user chose, as `symbol/colour`; none means the account's own picture.
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 /// What the webview may send when creating or editing a profile.
@@ -47,6 +53,8 @@ pub struct ProfileInput {
     pub signing_format: Option<String>,
     #[serde(default)]
     pub signing_key: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -55,6 +63,11 @@ pub struct ProfilesSnapshot {
     pub active: Option<String>,
     /// False when the credential helper binary is missing next to the app.
     pub helper_available: bool,
+    /// The name and address in the user's own Git configuration: who they are with no profile.
+    pub git_name: Option<String>,
+    pub git_email: Option<String>,
+    /// The global Git configuration follows the active profile.
+    pub sync_gitconfig: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -63,6 +76,9 @@ struct State {
     profiles: Vec<Profile>,
     #[serde(default)]
     active: Option<String>,
+    /// Set while the global Git configuration follows the active profile: what it said before.
+    #[serde(default)]
+    git_original: Option<GitIdentity>,
 }
 
 /// Cheap to clone (shared state), so keychain work can move onto a blocking thread.
@@ -104,6 +120,20 @@ fn ssh_key(value: Option<&str>) -> Result<Option<String>> {
         return Err(AppError::profile("SSH key file was not found"));
     }
     Ok(Some(v.to_string()))
+}
+
+/// `symbol/colour`, both plain lower-case words. Which ones exist is the interface's business.
+fn icon(value: Option<&str>) -> Result<Option<String>> {
+    let Some(v) = value.filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let word = |w: &str| {
+        (1..=24).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+    };
+    match v.split_once('/') {
+        Some((symbol, colour)) if word(symbol) && word(colour) => Ok(Some(v.to_string())),
+        _ => Err(AppError::profile("unknown profile icon")),
+    }
 }
 
 /// Signing settings: both or neither. The key is a file path (ssh) or a key id (gpg).
@@ -163,23 +193,48 @@ impl ProfileStore {
     /// The active profile's access token for `host`, renewed first when it has expired. Used by
     /// the hosting integrations; the token never leaves the backend.
     pub fn fresh_token(&self, host: &str) -> Result<Option<String>> {
-        let Some(profile) = self.active() else {
-            return Ok(None);
-        };
+        match self.active() {
+            Some(profile) => Ok(self.fresh(&profile.id, host)?.credential.map(|c| c.token)),
+            None => Ok(None),
+        }
+    }
+
+    /// One profile's credential for `host`, renewed first when it has expired.
+    pub fn fresh(&self, profile: &str, host: &str) -> Result<Fresh> {
         let http = perseus_credentials::http::UreqHttp::new();
         let refresher = perseus_credentials::refresh::Refresher {
             http: &http,
             lock_dir: perseus_credentials::refresh::default_lock_dir(),
             now: perseus_credentials::oauth::now_unix(),
         };
-        let fresh = perseus_credentials::refresh::fresh_credential(
-            &*self.secrets,
-            &refresher,
-            &profile.id,
-            host,
+        perseus_credentials::refresh::fresh_credential(&*self.secrets, &refresher, profile, host)
+            .map_err(AppError::profile)
+    }
+
+    /// Answers the credential helper's question (`profile\nhost`) with JSON, or `None` when there is
+    /// nothing to give. Only a token the profile is listed as having is looked up.
+    pub fn answer_helper(&self, question: &str) -> Option<String> {
+        let (profile, host) = question.split_once('\n')?;
+        let host = validate::host(host)?;
+        let known = self.snapshot().ok()?.profiles;
+        known
+            .iter()
+            .find(|p| p.id == profile)?
+            .credentials
+            .iter()
+            .find(|c| c.host == host)?;
+        let (credential, warning) = match self.fresh(profile, &host) {
+            Ok(f) => (f.credential, f.warning),
+            Err(e) => (None, Some(e.to_string())),
+        };
+        Some(
+            serde_json::json!({
+                "username": credential.as_ref().map(|c| &c.username),
+                "token": credential.as_ref().map(|c| &c.token),
+                "warning": warning,
+            })
+            .to_string(),
         )
-        .map_err(AppError::profile)?;
-        Ok(fresh.credential.map(|c| c.token))
     }
 
     pub fn snapshot(&self) -> Result<ProfilesSnapshot> {
@@ -188,6 +243,9 @@ impl ProfileStore {
             profiles: s.profiles.clone(),
             active: s.active.clone(),
             helper_available: helper_path().is_some(),
+            git_name: None,
+            git_email: None,
+            sync_gitconfig: s.git_original.is_some(),
         })
     }
 
@@ -206,6 +264,7 @@ impl ProfileStore {
             input.signing_format.as_deref(),
             input.signing_key.as_deref(),
         )?;
+        let icon = icon(input.icon.as_deref())?;
 
         let mut s = self.lock()?;
         let saved = match &input.id {
@@ -221,6 +280,7 @@ impl ProfileStore {
                 p.ssh_key = ssh_key;
                 p.signing_format = signing_format;
                 p.signing_key = signing_key;
+                p.icon = icon;
                 p.clone()
             }
             None => {
@@ -233,6 +293,7 @@ impl ProfileStore {
                     signing_format,
                     signing_key,
                     credentials: Vec::new(),
+                    icon,
                 };
                 s.profiles.push(p.clone());
                 p
@@ -271,6 +332,47 @@ impl ProfileStore {
         }
         s.active = id.map(str::to_string);
         self.persist(&s)
+    }
+
+    /// What the global Git configuration said before it started to follow the profiles.
+    pub fn git_original(&self) -> Option<GitIdentity> {
+        self.state.lock().ok()?.git_original.clone()
+    }
+
+    /// Makes the global Git configuration follow the active profile, or puts it back as it was.
+    pub fn set_gitconfig_sync(&self, on: bool, global: &Git) -> Result<()> {
+        let mut s = self.lock()?;
+        match (on, s.git_original.clone()) {
+            (true, None) => {
+                // Remembered on disk before anything is written, so a crash cannot lose it.
+                s.git_original = Some(GitIdentity::read(global));
+                self.persist(&s)?;
+            }
+            (false, Some(original)) => {
+                original.write(global)?;
+                s.git_original = None;
+                return self.persist(&s);
+            }
+            _ => {}
+        }
+        drop(s);
+        self.sync_gitconfig(global)
+    }
+
+    /// Writes the active profile to the global Git configuration, if the user asked for that.
+    pub fn sync_gitconfig(&self, global: &Git) -> Result<()> {
+        let s = self.lock()?;
+        let Some(original) = &s.git_original else {
+            return Ok(());
+        };
+        let active = s
+            .active
+            .as_ref()
+            .and_then(|id| s.profiles.iter().find(|p| &p.id == id));
+        match active {
+            Some(p) => original.with_profile(p).write(global),
+            None => original.write(global),
+        }
     }
 
     /// A pasted token (personal access token, API token).
@@ -357,6 +459,7 @@ mod tests {
             ssh_key: None,
             signing_format: None,
             signing_key: None,
+            icon: None,
         }
     }
 
@@ -418,6 +521,33 @@ mod tests {
         store.remove_credential(&p.id, "github.com").unwrap();
         assert!(f.secrets.get(&p.id, "github.com").unwrap().is_none());
         assert!(store.snapshot().unwrap().profiles[0].credentials.is_empty());
+    }
+
+    #[test]
+    fn the_helper_gets_only_tokens_the_profile_has() {
+        let f = Fixture::new();
+        let store = f.store();
+        let a = store.save(input("A")).unwrap();
+        let b = store.save(input("B")).unwrap();
+        store
+            .set_credential(&a.id, "github.com", "ada", "token-a")
+            .unwrap();
+        let answer = store
+            .answer_helper(&format!("{}\ngithub.com", a.id))
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!(
+            (v["username"].as_str(), v["token"].as_str()),
+            (Some("ada"), Some("token-a"))
+        );
+        for q in [
+            format!("{}\ngithub.com", b.id),
+            format!("{}\ngitlab.com", a.id),
+            format!("{}\nbad host", a.id),
+            a.id.clone(),
+        ] {
+            assert_eq!(store.answer_helper(&q), None, "{q}");
+        }
     }
 
     #[test]
@@ -566,6 +696,66 @@ b"
                     )
                 ))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn an_icon_is_two_plain_words() {
+        assert_eq!(icon(Some("")).unwrap(), None);
+        assert_eq!(
+            icon(Some("graduation-cap/teal")).unwrap().as_deref(),
+            Some("graduation-cap/teal")
+        );
+        for bad in ["star", "a/b/c", "Star/red", "../x", "star/", "a b/red"] {
+            assert!(icon(Some(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_global_configuration_follows_the_profile_and_comes_back() {
+        let f = Fixture::new();
+        let file = f.dir.path().join("gitconfig");
+        std::fs::write(&file, "[user]\n\tname = Own Name\n[core]\n\teditor = vi\n").unwrap();
+        let global = Git::new(f.dir.path()).with_env("GIT_CONFIG_GLOBAL", file.to_str().unwrap());
+        let read = || GitIdentity::read(&global);
+        let before = read();
+
+        let store = f.store();
+        let mut signed = input("Work");
+        signed.signing_format = Some("ssh".into());
+        signed.signing_key = Some("/keys/work.pub".into());
+        let work = store.save(signed).unwrap();
+        let home = store.save(input("Home")).unwrap();
+
+        // Off: switching touches nothing.
+        store.set_active(Some(&work.id)).unwrap();
+        store.sync_gitconfig(&global).unwrap();
+        assert_eq!(read(), before);
+
+        store.set_gitconfig_sync(true, &global).unwrap();
+        assert_eq!(read().email.as_deref(), Some("ada@example.com"));
+        assert_eq!(read().signing_key.as_deref(), Some("/keys/work.pub"));
+
+        // The next profile does not sign, so nor does git; the choice survives a restart.
+        let store = f.store();
+        store.set_active(Some(&home.id)).unwrap();
+        store.sync_gitconfig(&global).unwrap();
+        assert_eq!(read().name.as_deref(), Some("Ada Lovelace"));
+        assert_eq!(read().signing_key, None);
+
+        store.set_active(None).unwrap();
+        store.sync_gitconfig(&global).unwrap();
+        assert_eq!(read(), before);
+
+        store.set_active(Some(&work.id)).unwrap();
+        store.sync_gitconfig(&global).unwrap();
+        store.set_gitconfig_sync(false, &global).unwrap();
+        assert_eq!(read(), before);
+        assert!(!store.snapshot().unwrap().sync_gitconfig);
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("editor = vi")
         );
     }
 }
