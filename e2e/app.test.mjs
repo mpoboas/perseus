@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import http from "node:http";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { crc32, deflateSync } from "node:zlib";
@@ -195,6 +195,11 @@ describe("Perseus", () => {
   });
 
   it("pre-fills the commit box when amending and appends co-author trailers", async () => {
+    // The last commit was made outside the app. Until it notices, the working-tree row it is about to
+    // remove can still be clicked, and the panel would close halfway through this test.
+    const wipRow = page.locator('[aria-label^="Uncommitted changes:"]');
+    await wipRow.waitFor({ state: "detached" });
+    writeFileSync(join(repo, "amend.txt"), "keeps the working-tree row\n");
     await openWorkingTree(page);
     await page.getByLabel("Amend previous commit").check();
     await page.getByLabel("Commit summary").waitFor();
@@ -207,6 +212,8 @@ describe("Perseus", () => {
     await page.getByLabel("Commit summary").press("Control+Enter");
     await page.getByText("Amended the last commit").waitFor();
     assert.match(git(repo, "log", "-1", "--format=%B"), /Co-authored-by: Grace Hopper <grace@example\.com>/);
+    rmSync(join(repo, "amend.txt"));
+    await wipRow.waitFor({ state: "detached" });
   });
 
   it("shows a file's history and blame", async () => {
@@ -229,11 +236,20 @@ describe("Perseus", () => {
 
   it("searches commits by message and jumps to the result", async () => {
     await page.keyboard.press("Control+f");
+    await page.getByLabel("Find commits").fill("merge TOPIC");
+    await page.getByText(/^1 of \d+$/).waitFor();
+    await page.locator(".detail-title", { hasText: "Merge topic" }).waitFor();
+
+    // Dates, files and whole messages are in the dialog behind the bar.
+    await page.getByRole("button", { name: "Search by date, file or whole message…" }).click();
     await page.getByLabel("Message contains").fill("merge TOPIC");
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await page.getByRole("list", { name: "Search results" }).getByText("Merge topic").click();
     await page.locator(".detail-title", { hasText: "Merge topic" }).waitFor();
     assert.equal(await page.getByRole("dialog").count(), 0, "the dialog closes after jumping");
+    // The bar lies over the first rows of the graph, which the next tests click.
+    await page.getByRole("button", { name: "Close the search" }).click();
+    await page.getByLabel("Find commits").waitFor({ state: "detached" });
   });
 
   it("hides a branch from the graph through the sidebar menu and restores it", async () => {
