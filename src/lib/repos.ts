@@ -63,6 +63,15 @@ export function restoreTabs(set: TabSet, usable: (path: string) => boolean): { t
   return { tabs, show };
 }
 
+/** The tabs with the one at `path` moved to position `to`. */
+export function moveTab(tabs: TabRef[], path: string, to: number): TabRef[] {
+  const from = tabs.findIndex((t) => t.path === path);
+  if (from < 0) return tabs;
+  const next = [...tabs];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+
 /** Sizes git reports in KiB, written for people. */
 export function kibytes(kib: number): string {
   if (kib < 1024) return `${kib} KiB`;

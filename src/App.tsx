@@ -71,7 +71,7 @@ import {
   type PatchSource,
   type PatchMode,
   type ProfilesSnapshot,
-  type PullMode,
+  type Profile,
   type RecentRepo,
   type RefInfo,
   type RemoteInfo,
@@ -125,6 +125,7 @@ import {
   newOpId,
   openRecentRepo,
   pickAndOpenRepo,
+  deleteProfile,
   removeRecentRepo,
   repoStatus,
   runGitOp,
@@ -153,7 +154,7 @@ import {
   watchRepo,
 } from "./ipc";
 import { readPref, usePref, writePref } from "./lib/prefs";
-import { actionFor, undoHint, useBindings } from "./lib/shortcuts";
+import { actionFor, tabFromEvent, undoHint, useBindings } from "./lib/shortcuts";
 import { ZOOM_DEFAULT, ZOOM_PREF, sanitizeZoom, stepZoom } from "./lib/zoom";
 import { useThemePref } from "./lib/theme";
 import { AskpassDialog } from "./AskpassDialog";
@@ -177,8 +178,13 @@ import { StashDialog } from "./StashDialog";
 import { AddSubmoduleDialog } from "./AddSubmoduleDialog";
 import { FlowFinishDialog, FlowInitDialog, FlowStartDialog } from "./GitflowDialogs";
 import { CherryPickDialog, type PickCommit } from "./CherryPickDialog";
-import { profileFor, type ProfileRule } from "./lib/profileRules";
-import { ProfilesDialog, RULES_KEY } from "./ProfilesDialog";
+import { profileFor, type ProfileRule, RULES_KEY } from "./lib/profileRules";
+import { TABSETS_KEY, adoptProfilePrefs, forgetProfile, seedProfile } from "./lib/profilePrefs";
+import { ProfileDialog } from "./ProfileDialog";
+import { GraphSearch } from "./GraphSearch";
+import { Notifications } from "./Notifications";
+import type { PullDefault } from "./PullMenu";
+import { ReposPage } from "./ReposPage";
 import { SignInDialog } from "./SignIn";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { Sidebar } from "./Sidebar";
@@ -186,7 +192,7 @@ import { StatusBar } from "./StatusBar";
 import { Toolbar } from "./Toolbar";
 import { retryAvatars, setAvatarRepo } from "./lib/avatars";
 import { undoName } from "./lib/format";
-import { perseusLink, repoLabel, restoreTabs, swapTabSets, type TabSets } from "./lib/repos";
+import { moveTab, perseusLink, repoLabel, restoreTabs, swapTabSets, type TabSets } from "./lib/repos";
 import { layoutMenu } from "./menuLayout";
 import { IconButton, Menu, type MenuItem, Splitter, useToast } from "./ui";
 import { Welcome } from "./Welcome";
@@ -199,9 +205,6 @@ interface ActOptions {
   /** The action edits tracked files (staging, discarding, stashing), so undo records them too. */
   files?: boolean;
 }
-
-/** Where each profile's open tabs are kept while another profile is in use. */
-const TABSETS_KEY = "session.tabsets";
 
 /** Actions that change files or the index, so their undo needs the file state. */
 const FILE_ACTIONS = new Set(["discard", "patch", "stash_push", "stash_apply", "stash_pop", "stash_drop"]);
@@ -258,6 +261,12 @@ function App() {
   const [historyPath, setHistoryPath] = useState<string | null>(null);
   const [historyView, setHistoryView] = useState<"history" | "blame">("history");
   const [searchOpen, setSearchOpen] = useState(false);
+  /** The bar over the graph; `searchOpen` is the dialog with every filter. */
+  const [finding, setFinding] = useState(false);
+  /** What fills the window: the repository, the New Tab page, or the list of every repository. */
+  const [front, setFront] = useState<"repo" | "new" | "repos">("repo");
+  const [newTab, setNewTab] = useState(false);
+  const [tabListOpen, setTabListOpen] = useState(false);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [signature, setSignature] = useState<Signature | null>(null);
   const autoProfileFor = useRef<number | null>(null);
@@ -290,7 +299,8 @@ function App() {
   const [diffVersion, setDiffVersion] = useState(0);
   const [reveal, setReveal] = useState<{ row: number; nonce: number } | null>(null);
   const [profiles, setProfiles] = useState<ProfilesSnapshot | null>(null);
-  const [profilesOpen, setProfilesOpen] = useState(false);
+  /** Adding (null) or editing a profile. */
+  const [profileForm, setProfileForm] = useState<{ profile: Profile | null } | null>(null);
   const [signInTo, setSignInTo] = useState<OAuthKind | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -302,10 +312,13 @@ function App() {
   };
   const [largeFiles, setLargeFiles] = useState<LargeFile[]>([]);
   const [newBranchOpen, setNewBranchOpen] = useState(false);
+  /** The name of a new branch is being typed in the graph itself. */
+  const [naming, setNaming] = useState(false);
+  const draft = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; actions: GraphAction[] } | null>(null);
   const [confirm, setConfirm] = useState<GraphAction[] | null>(null);
 
-  const [pullMode, setPullMode] = usePref<PullMode>("git.pullMode", "ff_only");
+  const [pullMode, setPullMode] = usePref<PullDefault>("git.pullMode", "ff_only");
   const [sidebarOpen, setSidebarOpen] = usePref("layout.sidebarOpen", true);
   const keys = useBindings();
   const [zoomPref, setZoomPref] = usePref<number>(ZOOM_PREF, ZOOM_DEFAULT);
@@ -821,7 +834,7 @@ function App() {
     });
     const ui = (fn: () => void) => ({ type: "ui" as const, run: fn });
     if (e.type === "ref" && e.kind === "branch" && e.isHead) {
-      if (status?.upstream) out.push(plain("pull-head", "Pull (fast-forward if possible)", { type: "git", op: { op: "pull", mode: pullMode } }));
+      if (status?.upstream) out.push(plain("pull-head", "Pull (fast-forward if possible)", { type: "git", op: { op: "pull", mode: pullMode === "fetch" ? "ff_only" : pullMode } }));
       out.push(plain("push-head", status?.upstream ? "Push" : "Publish (set upstream)", { type: "git", op: { op: "push", set_upstream: !status?.upstream } }));
     }
     if (e.type === "ref" && e.kind !== "tag") {
@@ -1406,6 +1419,41 @@ function App() {
 
   // ---- Opening and closing repositories ----
 
+  /** A profile is bringing its tabs back: that must not leave the settings page it was chosen from. */
+  const switching = useRef(false);
+
+  /** Back to the repository. A New Tab page that was in front became this repository's tab. */
+  const showRepo = () => {
+    if (!switching.current) setSettingsOpen(false);
+    if (front === "new") setNewTab(false);
+    setFront("repo");
+  };
+
+  const openNewTab = () => {
+    setSettingsOpen(false);
+    setNewTab(true);
+    setFront("new");
+  };
+
+  const closeNewTab = () => {
+    setNewTab(false);
+    if (front === "new") setFront("repo");
+  };
+
+  const selectTab = (tab: RepoTab) => {
+    if (tab.path === repoRef.current?.path) {
+      // The New Tab page stays as a tab when it is only looked away from.
+      setSettingsOpen(false);
+      setFront("repo");
+    } else void openRecent(tab.path);
+  };
+
+  const closeAllTabs = async () => {
+    setTabs([]);
+    writePref("session.last", null);
+    await closeCurrent();
+  };
+
   const adopt = async (picked: RepoInfo) => {
     const previous = repoRef.current;
     if (previous && previous.id !== picked.id) await closeRepo(previous.id);
@@ -1418,6 +1466,9 @@ function App() {
     adoptedAt.current = Date.now();
     wasInOperation.current = false;
     setRepo(picked);
+    showRepo();
+    setFinding(false);
+    setNaming(false);
     startWatching(picked);
     setRefs([]);
     setStashes([]);
@@ -1501,13 +1552,15 @@ function App() {
   const openLinkRef = useRef(openLink);
   openLinkRef.current = openLink;
 
-  const closeTab = async (tab: RepoTab) => {
+  const closeTab = async (tab: RepoTab, stay = false) => {
     const remaining = tabs.filter((t) => t.path !== tab.path);
     setTabs(remaining);
     if (repoRef.current?.path === tab.path) {
       const next = remaining[remaining.length - 1];
-      if (next) await openRecent(next.path);
-      else {
+      if (next) {
+        await openRecent(next.path);
+        if (stay) setFront("repos");
+      } else {
         writePref("session.last", null);
         await closeCurrent();
       }
@@ -1772,6 +1825,34 @@ function App() {
   }, [recents]);
 
   const activeProfile = profiles?.profiles.find((p) => p.id === profiles.active) ?? null;
+
+  // The look and behaviour follow whichever profile is active, however it came to be.
+  const activeId = profiles ? profiles.active : undefined;
+  useEffect(() => {
+    if (activeId !== undefined) adoptProfilePrefs(activeId);
+  }, [activeId]);
+
+  const removeProfile = (p: Profile) =>
+    setConfirm([
+      {
+        id: "delete-profile",
+        title: t("profile.deleteTitle", { name: p.name }),
+        description: t("profile.deleteText"),
+        confirmLabel: t("profile.delete"),
+        danger: true,
+        run: {
+          type: "ui",
+          run: () =>
+            void deleteProfile(p.id).then(
+              () => {
+                forgetProfile(p.id);
+                void reloadProfiles();
+              },
+              (e) => report("Could not delete the profile", e),
+            ),
+        },
+      },
+    ]);
   const signInToGitHub =
     profiles && !activeProfile?.credentials.some((c) => c.host === "github.com") ? () => setSignInTo("github") : null;
   const identity = activeProfile ? { name: activeProfile.user_name, email: activeProfile.user_email } : null;
@@ -1781,7 +1862,7 @@ function App() {
    * tabs are kept for the profile being left and the new profile's own tabs come back. A profile that
    * a repository's rule or pin selects on opening does not move the tabs.
    */
-  const switchProfile = async (id: string | null, swapTabs = false) => {
+  const switchProfile = async (id: string | null, swapTabs = false, known = profiles?.profiles) => {
     const from = profiles?.active ?? null;
     try {
       await setActiveProfile(id);
@@ -1800,17 +1881,17 @@ function App() {
         const { tabs: usable, show } = restoreTabs(next, (path) => recents.some((r) => r.path === path && r.exists));
         restoredTabs = usable.length;
         setTabs(usable);
-        if (show && show !== open?.path) await openRecent(show);
+        if (show && show !== open?.path) {
+          switching.current = true;
+          await openRecent(show).finally(() => (switching.current = false));
+        }
         else if (!show && open) setTabs([{ path: open.path, name: open.name }]);
-      } else if (open) {
-        // First time with this profile: it starts with the repository in front.
-        setTabs([{ path: open.path, name: open.name }]);
-      } else {
-        setTabs([]);
       }
+      // First time with this profile: it starts with the tabs that are open.
     }
+    const name = known?.find((p) => p.id === id)?.name;
     toast.success(
-      id ? "Profile switched" : "Using your Git configuration",
+      name ? t("profile.switched", { name }) : t("profile.usingGit"),
       restoredTabs > 0 ? `${restoredTabs} ${restoredTabs === 1 ? "tab" : "tabs"} restored` : undefined,
     );
   };
@@ -1884,20 +1965,27 @@ function App() {
     window.setTimeout(() => document.querySelector<HTMLElement>(".graph-scroller")?.focus({ preventScroll: true }), 0);
   };
 
-  const overlayOpen = paletteOpen || shortcutsOpen || settingsOpen || profilesOpen || !!signInTo || newBranchOpen || !!confirm || !!menu;
+  const overlayOpen = paletteOpen || shortcutsOpen || settingsOpen || !!profileForm || !!signInTo || newBranchOpen || !!confirm || !!menu;
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyHandler.current = (e) => {
     // The shortcut recorder in Settings is listening for the keys it is about to bind.
     if (document.querySelector("[data-recording-shortcut]")) return;
     const target = e.target as HTMLElement | null;
     const typing = !!target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable);
+    const inRepo = !!repo && front === "repo" && !settingsOpen;
+    const nth = tabFromEvent(e, repo ? tabs.length : 0);
+    if (nth !== null) {
+      e.preventDefault();
+      if (!busy) selectTab(tabs[nth]);
+      return;
+    }
     const action = actionFor(e, keys, typing);
     if (action === "commit") return; // the message box handles this one itself
     if (action === "undo" || action === "redo") {
       // Inside a text box Ctrl+Z undoes the typing, not the last Git action.
-      if (!repo || typing) return;
+      if (!inRepo || typing) return;
     } else if (action === "search" || action === "sidebar") {
-      if (!repo) return;
+      if (!inRepo) return;
     } else if (action === "help") {
       if (overlayOpen) return;
     }
@@ -1910,9 +1998,31 @@ function App() {
         e.preventDefault();
         if (!busy) void open();
         return;
+      case "newTab":
+        e.preventDefault();
+        openNewTab();
+        return;
+      case "closeTab": {
+        e.preventDefault();
+        if (busy) return;
+        if (settingsOpen) setSettingsOpen(false);
+        else if (front === "new") closeNewTab();
+        else if (front === "repos") setFront("repo");
+        else {
+          const tab = tabs.find((x) => x.path === repo?.path);
+          if (tab) void closeTab(tab);
+        }
+        return;
+      }
+      case "tabList":
+        e.preventDefault();
+        setTabListOpen((o) => !o);
+        return;
       case "search":
         e.preventDefault();
-        setSearchOpen(true);
+        // Pressed again it goes back to the box, unless that is where the user already is.
+        if (finding && !typing) document.querySelector<HTMLInputElement>(".graph-search input")?.focus();
+        else setFinding((f) => !f);
         return;
       case "undo":
       case "redo":
@@ -1952,6 +2062,34 @@ function App() {
     return () => window.removeEventListener("keydown", h);
   }, []);
 
+  const runPull = (how: PullDefault) =>
+    how === "fetch"
+      ? void gitOp("Fetching…", fetchOp(), { done: "Fetch complete", fail: "Fetch failed" })
+      : void gitOp("Pulling…", { op: "pull", mode: how }, { done: "Pulled", fail: "Pull failed" });
+
+  const stash = (message: string | null, includeUntracked: boolean) =>
+    void doAction(
+      "Stashing…",
+      { action: "stash_push", message: message || null, include_untracked: includeUntracked },
+      { done: "Changes stashed", fail: "Could not stash" },
+    );
+
+  const createBranch = (name: string) =>
+    void act("Creating branch…", "all", (id) => newBranch(id, name, null, true), {
+      done: `Created ${name}`,
+      fail: "Could not create the branch",
+    });
+
+  /** Names a new branch where it will appear. Without that commit on the graph, a dialog asks instead. */
+  const startNaming = () => {
+    if (headRow === null || diffOpen) {
+      setNewBranchOpen(true);
+      return;
+    }
+    setReveal((x) => ({ row: headRow, nonce: (x?.nonce ?? 0) + 1 }));
+    setNaming(true);
+  };
+
   // ---- Command palette ----
 
   const paletteItems = useMemo<PaletteItem[]>(() => {
@@ -1966,7 +2104,7 @@ function App() {
     if (repo) {
       add({ id: "fetch", title: "Fetch", group: "Actions", icon: RefreshCw, run: () => void gitOp("Fetching…", fetchOp(), { done: "Fetch complete", fail: "Fetch failed" }) });
       if (status?.upstream)
-        add({ id: "pull", title: "Pull", group: "Actions", icon: ArrowDownToLine, run: () => void gitOp("Pulling…", { op: "pull", mode: pullMode }, { done: "Pulled", fail: "Pull failed" }) });
+        add({ id: "pull", title: "Pull", group: "Actions", icon: ArrowDownToLine, run: () => void gitOp("Pulling…", { op: "pull", mode: pullMode === "fetch" ? "ff_only" : pullMode }, { done: "Pulled", fail: "Pull failed" }) });
       if (status?.branch)
         add({
           id: "push",
@@ -2000,7 +2138,7 @@ function App() {
       add({ id: "undo", title: "Undo", subtitle: lastOf(undoStack(repo.path).undo)?.label, group: "Actions", icon: Undo2, shortcut: keys.undo[0], run: () => void stepHistory("undo") });
       add({ id: "redo", title: "Redo", subtitle: lastOf(undoStack(repo.path).redo)?.label, group: "Actions", icon: Redo2, shortcut: keys.redo[0], run: () => void stepHistory("redo") });
       add({ id: "refresh", title: "Refresh", group: "Actions", icon: History, shortcut: keys.refresh[0], run: () => void refresh("all") });
-      add({ id: "newbranch", title: "New branch…", group: "Actions", icon: GitBranchPlus, run: () => setNewBranchOpen(true) });
+      add({ id: "newbranch", title: "New branch…", group: "Actions", icon: GitBranchPlus, run: startNaming });
       add({ id: "sidebar", title: sidebarOpen ? "Hide sidebar" : "Show sidebar", group: "Actions", icon: PanelLeft, shortcut: keys.sidebar[0], run: () => setSidebarOpen((o) => !o) });
       add({ id: "open-folder", title: "Show in file manager", group: "Actions", icon: FolderOpen, run: () => void doOpenIn("folder") });
       add({ id: "open-terminal", title: "Open in terminal", group: "Actions", icon: Terminal, run: () => void doOpenIn("terminal") });
@@ -2033,7 +2171,11 @@ function App() {
     add({ id: "zoom-out", title: "Zoom out", group: "Actions", icon: ZoomOut, shortcut: keys.zoomOut[0], run: () => setZoomPref(stepZoom(zoom, -1)) });
     add({ id: "zoom-reset", title: "Actual size", group: "Actions", icon: ZoomIn, shortcut: keys.zoomReset[0], run: () => setZoomPref(ZOOM_DEFAULT) });
     if (signInToGitHub) add({ id: "signin", title: "Sign in with GitHub", group: "Actions", icon: Users, run: signInToGitHub });
-    add({ id: "profiles", title: "Manage profiles…", group: "Actions", icon: Users, run: () => setProfilesOpen(true) });
+    add({ id: "profiles", title: "Manage profiles…", group: "Actions", icon: Users, run: () => openSettings("profiles") });
+    for (const p of profiles?.profiles ?? [])
+      if (p.id !== profiles?.active) add({ id: `profile:${p.id}`, title: `Switch to profile ${p.name}`, subtitle: p.user_email, group: "Actions", icon: Users, run: () => void switchProfile(p.id, true) });
+    add({ id: "repos", title: t("repos.title"), group: "Actions", icon: FolderOpen, run: () => setFront("repos") });
+    add({ id: "new-tab", title: t("tabs.new"), group: "Actions", icon: FolderPlus, shortcut: keys.newTab[0], run: openNewTab });
     add({ id: "shortcuts", title: "Keyboard shortcuts", group: "Actions", icon: Keyboard, shortcut: keys.help[0], run: () => setShortcutsOpen(true) });
     add({ id: "settings", title: "Settings…", group: "Actions", icon: Settings, shortcut: keys.settings[0], run: () => openSettings() });
     add({ id: "activity", title: "Activity log", group: "Actions", icon: History, run: () => openSettings("activity") });
@@ -2074,26 +2216,61 @@ function App() {
 
   const branchPr = pulls.find((x) => x.source_branch === status?.branch) ?? null;
 
+  const welcome = (compact: boolean) => (
+    <Welcome
+      compact={compact}
+      recents={recents}
+      busy={!!busy}
+      onOpen={() => void open()}
+      onOpenRecent={(p) => void openRecent(p)}
+      onRemoveRecent={(p) => void removeRecent(p)}
+      onToggleFavorite={(p, fav) => void toggleFavorite(p, fav)}
+      onRename={(p) => setRenaming(p)}
+      onPalette={() => setPaletteOpen(true)}
+      onClone={() => setCloneOpen(true)}
+      onInit={() => setCreateOpen(true)}
+      onSignIn={signInToGitHub}
+    />
+  );
+
   return (
     <div className={toolbarLabels ? "app" : "app icons-only"}>
       <RepoTabs
         tabs={repo ? tabs : []}
-        activePath={repo?.path ?? null}
+        activePath={front === "repo" ? (repo?.path ?? null) : null}
         recents={recents}
-        onSelect={(t) => t.path !== repo?.path && void openRecent(t.path)}
-        onClose={(t) => void closeTab(t)}
-        onCloseOthers={(t) => void closeOtherTabs(t)}
-        onRename={(t) => setRenaming(t.path)}
-        onToggleFavorite={(t, fav) => void toggleFavorite(t.path, fav)}
-        onNew={() => void open()}
+        onSelect={selectTab}
+        onClose={(x) => void closeTab(x)}
+        onCloseOthers={(x) => void closeOtherTabs(x)}
+        onRename={(x) => setRenaming(x.path)}
+        onToggleFavorite={(x, fav) => void toggleFavorite(x.path, fav)}
+        onMove={(path, to) => setTabs((l) => moveTab(l, path, to))}
+        managing={front === "repos" && !settingsOpen}
+        onManage={() => {
+          setSettingsOpen(false);
+          setFront(front === "repos" && !settingsOpen ? "repo" : "repos");
+        }}
+        newTab={newTab ? { active: front === "new", onSelect: openNewTab, onClose: closeNewTab } : null}
+        onNew={openNewTab}
+        listOpen={tabListOpen}
+        onListOpen={setTabListOpen}
         end={
           <>
-            <IconButton icon={Settings} label={t("tb.settings")} shortcut={keys.settings[0]} onClick={() => openSettings()} />
+            <Notifications />
+            <IconButton
+              icon={Settings}
+              label={t("tb.settings")}
+              shortcut={keys.settings[0]}
+              active={settingsOpen}
+              onClick={() => (settingsOpen ? setSettingsOpen(false) : openSettings())}
+            />
             <ProfileMenu
               repo={repo}
               profiles={profiles}
               busy={!!busy}
-              onProfiles={() => setProfilesOpen(true)}
+              onProfiles={() => openSettings("profiles")}
+              onAdd={() => setProfileForm({ profile: null })}
+              onIntegrations={() => openSettings("integrations")}
               onSignIn={signInToGitHub}
               onSwitchProfile={(id) => void switchProfile(id, true)}
               onPinProfile={() => {
@@ -2114,13 +2291,54 @@ function App() {
           onTheme={setTheme}
           initialPage={settingsPage}
           onExit={() => setSettingsOpen(false)}
-          onManageProfiles={() => setProfilesOpen(true)}
-          onSwitchProfile={(id) => void switchProfile(id, true)}
+          profileActions={{
+            onSwitch: (id) => void switchProfile(id, true),
+            onAdd: () => setProfileForm({ profile: null }),
+            onEdit: (profile) => setProfileForm({ profile }),
+            onDelete: removeProfile,
+            onChanged: async () => {
+              await reloadProfiles();
+              retryAvatars();
+            },
+          }}
         />
       )}
 
+      {!settingsOpen && front === "repos" && (
+        <ReposPage
+          recents={recents}
+          open={repo ? tabs.map((x) => x.path) : []}
+          busy={!!busy}
+          onOpen={() => void open()}
+          onClone={() => setCloneOpen(true)}
+          onInit={() => setCreateOpen(true)}
+          onOpenRecent={(path) => selectTab({ path, name: path })}
+          onCloseTab={(path) => {
+            const tab = tabs.find((x) => x.path === path);
+            if (tab) void closeTab(tab, true);
+          }}
+          onCloseAll={() => void closeAllTabs()}
+          onRemoveRecent={(path) => void removeRecent(path)}
+          onRemoveAll={(paths) =>
+            setConfirm([
+              {
+                id: "clear-recents",
+                title: t("repos.removeAll"),
+                description: t("repos.removeAllText"),
+                confirmLabel: t("repos.removeAll"),
+                danger: true,
+                run: { type: "ui", run: () => void Promise.allSettled(paths.map(removeRecentRepo)).then(() => reloadRecents()) },
+              },
+            ])
+          }
+          onToggleFavorite={(path, fav) => void toggleFavorite(path, fav)}
+          onRename={(path) => setRenaming(path)}
+        />
+      )}
+      {!settingsOpen && front === "new" && welcome(true)}
+
       {/* Stays mounted while settings are open, so the graph keeps its place. */}
-      <div className="main-view" style={{ display: settingsOpen ? "none" : "contents" }}>
+      <div className="main-view" style={{ display: settingsOpen || front !== "repo" ? "none" : "contents" }}>
       <Toolbar
         repo={repo}
         status={status}
@@ -2133,17 +2351,12 @@ function App() {
         onOpen={() => void open()}
         onOpenRecent={(p) => void openRecent(p)}
         onCheckout={(r) => void checkout(r)}
-        onFetch={() => void gitOp("Fetching…", fetchOp(), { done: "Fetch complete", fail: "Fetch failed" })}
-        onPull={() => void gitOp("Pulling…", { op: "pull", mode: pullMode }, { done: "Pulled", fail: "Pull failed" })}
+        onPull={runPull}
         pullMode={pullMode}
-        onPullMode={(m) => {
-          setPullMode(m);
-          toast.info(
-            { ff_only: "Pull refuses when history has diverged", merge: "Pull creates a merge commit", rebase: "Pull rebases your commits" }[m],
-          );
-        }}
+        onPullMode={setPullMode}
         onPushVariant={pushVariant}
-        onStash={() => setStashOpen(true)}
+        onStash={() => stash(draft.current, true)}
+        onStashAs={() => setStashOpen(true)}
         onClone={() => setCloneOpen(true)}
         onInit={() => setCreateOpen(true)}
         filterCount={filterCount}
@@ -2157,11 +2370,13 @@ function App() {
         }
         onPalette={() => setPaletteOpen(true)}
         onCancelLoad={() => streamId.current !== null && void cancelStream(streamId.current)}
-        onSearch={() => setSearchOpen(true)}
+        onSearch={() => setFinding((f) => !f)}
+        searching={finding}
         onTerminal={() => void doOpenIn("terminal")}
         pr={branchPr}
+        onOpenPr={(pr) => repo && void openInBrowser(repo.id, pr.url).catch((e) => report("Could not open the page", e))}
         onPrMenu={onPrMenu}
-        onNewBranch={() => setNewBranchOpen(true)}
+        onNewBranch={startNaming}
         onMergeIntoMain={mergeIntoMain}
         onToggleFavorite={(path, fav) => void toggleFavorite(path, fav)}
         undoLabel={repo ? (lastOf(undoStack(repo.path).undo)?.label ?? null) : null}
@@ -2281,7 +2496,27 @@ function App() {
 
           <section className="pane-center">
             <div className={diffOpen ? "graph-area covered" : "graph-area"} aria-hidden={diffOpen || undefined}>
+              {finding && (
+                <GraphSearch
+                  store={store.current}
+                  count={count}
+                  onJump={jumpTo}
+                  onAdvanced={() => setSearchOpen(true)}
+                  onClose={() => setFinding(false)}
+                />
+              )}
               <GraphCanvas
+                naming={
+                  naming
+                    ? {
+                        onCreate: (name) => {
+                          setNaming(false);
+                          createBranch(name);
+                        },
+                        onCancel: () => setNaming(false),
+                      }
+                    : null
+                }
                 store={store.current}
                 count={count}
                 loading={loading}
@@ -2392,6 +2627,7 @@ function App() {
                 />
               ) : (
                 <ChangesPanel
+                  draft={draft}
                   gitEmail={profiles?.git_email ?? null}
                   largeFiles={largeFiles}
                   onTrackLarge={(pattern) =>
@@ -2434,19 +2670,7 @@ function App() {
           </aside>
         </div>
       ) : (
-        <Welcome
-          recents={recents}
-          busy={!!busy}
-          onOpen={() => void open()}
-          onOpenRecent={(p) => void openRecent(p)}
-          onRemoveRecent={(p) => void removeRecent(p)}
-          onToggleFavorite={(p, fav) => void toggleFavorite(p, fav)}
-          onRename={(p) => setRenaming(p)}
-          onPalette={() => setPaletteOpen(true)}
-          onClone={() => setCloneOpen(true)}
-          onInit={() => setCreateOpen(true)}
-          onSignIn={signInToGitHub}
-        />
+        welcome(false)
       )}
       </div>
 
@@ -2616,11 +2840,7 @@ function App() {
           onClose={() => setStashOpen(false)}
           onStash={(message, includeUntracked) => {
             setStashOpen(false);
-            void doAction(
-              "Stashing…",
-              { action: "stash_push", message: message || null, include_untracked: includeUntracked },
-              { done: "Changes stashed", fail: "Could not stash" },
-            );
+            stash(message, includeUntracked);
           }}
         />
       )}
@@ -2669,7 +2889,7 @@ function App() {
           onCloneHost={(host, repo, fork, folder) => void doCloneHost(host, repo, fork, folder)}
           onProfiles={() => {
             setCloneOpen(false);
-            setProfilesOpen(true);
+            openSettings("integrations");
           }}
           onSignIn={(kind) => {
             setCloneOpen(false);
@@ -2684,7 +2904,7 @@ function App() {
           onCreate={(request) => void doCreate(request)}
           onProfiles={() => {
             setCreateOpen(false);
-            setProfilesOpen(true);
+            openSettings("integrations");
           }}
           onSignIn={(kind) => {
             setCreateOpen(false);
@@ -2717,10 +2937,7 @@ function App() {
           onClose={() => setNewBranchOpen(false)}
           onCreate={(name) => {
             setNewBranchOpen(false);
-            void act("Creating branch…", "all", (id) => newBranch(id, name, null, true), {
-              done: `Created ${name}`,
-              fail: "Could not create the branch",
-            });
+            createBranch(name);
           }}
         />
       )}
@@ -2731,7 +2948,7 @@ function App() {
           onClose={() => setSignInTo(null)}
           onManage={() => {
             setSignInTo(null);
-            setProfilesOpen(true);
+            openSettings("integrations");
           }}
           onDone={async () => {
             setSignInTo(null);
@@ -2743,15 +2960,18 @@ function App() {
           }}
         />
       )}
-      {profilesOpen && profiles && (
-        <ProfilesDialog
+      {profileForm && profiles && (
+        <ProfileDialog
+          profile={profileForm.profile}
           snapshot={profiles}
-          onChanged={reloadProfiles}
-          onClose={() => {
-            setProfilesOpen(false);
+          onClose={() => setProfileForm(null)}
+          onSaved={async (saved, isNew) => {
+            if (isNew) seedProfile(saved.id, { tabs, last: repoRef.current?.path ?? null });
+            await reloadProfiles();
+            setProfileForm(null);
             retryAvatars();
-            // Credentials or identity may have changed what git operations will do.
-            if (repoRef.current) void loadStatus(repoRef.current);
+            // The first profile is made to be used; later ones wait until they are chosen.
+            if (isNew && profiles.profiles.length === 0) await switchProfile(saved.id, true, [saved]);
           }}
         />
       )}

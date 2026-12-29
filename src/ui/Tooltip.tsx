@@ -18,7 +18,8 @@ interface Props {
   children: ReactElement<Record<string, unknown>>;
 }
 
-const DELAY_MS = 450;
+const DELAY_MS = 300;
+const MARGIN = 6;
 
 /** A real tooltip (keyboard-focus aware) instead of the browser's slow, unstyled `title`. */
 export function Tooltip({ label, shortcut, side = "bottom", children }: Props) {
@@ -42,6 +43,15 @@ export function Tooltip({ label, shortcut, side = "bottom", children }: Props) {
   );
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  // Centred under its element, but never past the edge of the window.
+  const keepInside = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const over = r.right - (window.innerWidth - MARGIN);
+    const shift = r.left < MARGIN ? MARGIN - r.left : over > 0 ? -over : 0;
+    if (shift) el.style.marginLeft = `${shift}px`;
+  }, []);
 
   const child = children;
   const merged = cloneElement(child, {
@@ -73,6 +83,7 @@ export function Tooltip({ label, shortcut, side = "bottom", children }: Props) {
       {at &&
         createPortal(
           <div
+            ref={keepInside}
             role="tooltip"
             className={`tooltip tooltip-${side}`}
             style={{ left: at.x, top: at.y }}

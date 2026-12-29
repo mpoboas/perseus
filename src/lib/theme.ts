@@ -80,6 +80,12 @@ export function applyTheme(pref: ThemePref) {
   listeners.forEach((l) => l());
 }
 
+/** Shows what is stored now, after the stored values changed underneath (another profile's look came in). */
+export function reloadTheme() {
+  applyPalette(getPalette());
+  applyTheme(getThemePref());
+}
+
 export function useThemePref(): [ThemePref, (p: ThemePref) => void] {
   const pref = useSyncExternalStore(
     (cb) => {

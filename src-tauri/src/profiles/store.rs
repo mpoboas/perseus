@@ -6,6 +6,8 @@ use perseus_credentials::{Credential, SecretStore, validate};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, Result};
+use crate::git::cli::Git;
+use crate::profiles::gitconfig::GitIdentity;
 use crate::profiles::overrides::helper_path;
 
 /// Non-secret half of a stored credential; the token itself is only in the keychain.
@@ -34,6 +36,9 @@ pub struct Profile {
     pub signing_key: Option<String>,
     #[serde(default)]
     pub credentials: Vec<CredentialMeta>,
+    /// The picture the user chose, as `symbol/colour`; none means the account's own picture.
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 /// What the webview may send when creating or editing a profile.
@@ -48,6 +53,8 @@ pub struct ProfileInput {
     pub signing_format: Option<String>,
     #[serde(default)]
     pub signing_key: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -56,8 +63,11 @@ pub struct ProfilesSnapshot {
     pub active: Option<String>,
     /// False when the credential helper binary is missing next to the app.
     pub helper_available: bool,
-    /// The address in the user's own Git configuration, for their picture when no profile is active.
+    /// The name and address in the user's own Git configuration: who they are with no profile.
+    pub git_name: Option<String>,
     pub git_email: Option<String>,
+    /// The global Git configuration follows the active profile.
+    pub sync_gitconfig: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -66,6 +76,9 @@ struct State {
     profiles: Vec<Profile>,
     #[serde(default)]
     active: Option<String>,
+    /// Set while the global Git configuration follows the active profile: what it said before.
+    #[serde(default)]
+    git_original: Option<GitIdentity>,
 }
 
 /// Cheap to clone (shared state), so keychain work can move onto a blocking thread.
@@ -107,6 +120,20 @@ fn ssh_key(value: Option<&str>) -> Result<Option<String>> {
         return Err(AppError::profile("SSH key file was not found"));
     }
     Ok(Some(v.to_string()))
+}
+
+/// `symbol/colour`, both plain lower-case words. Which ones exist is the interface's business.
+fn icon(value: Option<&str>) -> Result<Option<String>> {
+    let Some(v) = value.filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let word = |w: &str| {
+        (1..=24).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+    };
+    match v.split_once('/') {
+        Some((symbol, colour)) if word(symbol) && word(colour) => Ok(Some(v.to_string())),
+        _ => Err(AppError::profile("unknown profile icon")),
+    }
 }
 
 /// Signing settings: both or neither. The key is a file path (ssh) or a key id (gpg).
@@ -216,7 +243,9 @@ impl ProfileStore {
             profiles: s.profiles.clone(),
             active: s.active.clone(),
             helper_available: helper_path().is_some(),
+            git_name: None,
             git_email: None,
+            sync_gitconfig: s.git_original.is_some(),
         })
     }
 
@@ -235,6 +264,7 @@ impl ProfileStore {
             input.signing_format.as_deref(),
             input.signing_key.as_deref(),
         )?;
+        let icon = icon(input.icon.as_deref())?;
 
         let mut s = self.lock()?;
         let saved = match &input.id {
@@ -250,6 +280,7 @@ impl ProfileStore {
                 p.ssh_key = ssh_key;
                 p.signing_format = signing_format;
                 p.signing_key = signing_key;
+                p.icon = icon;
                 p.clone()
             }
             None => {
@@ -262,6 +293,7 @@ impl ProfileStore {
                     signing_format,
                     signing_key,
                     credentials: Vec::new(),
+                    icon,
                 };
                 s.profiles.push(p.clone());
                 p
@@ -300,6 +332,47 @@ impl ProfileStore {
         }
         s.active = id.map(str::to_string);
         self.persist(&s)
+    }
+
+    /// What the global Git configuration said before it started to follow the profiles.
+    pub fn git_original(&self) -> Option<GitIdentity> {
+        self.state.lock().ok()?.git_original.clone()
+    }
+
+    /// Makes the global Git configuration follow the active profile, or puts it back as it was.
+    pub fn set_gitconfig_sync(&self, on: bool, global: &Git) -> Result<()> {
+        let mut s = self.lock()?;
+        match (on, s.git_original.clone()) {
+            (true, None) => {
+                // Remembered on disk before anything is written, so a crash cannot lose it.
+                s.git_original = Some(GitIdentity::read(global));
+                self.persist(&s)?;
+            }
+            (false, Some(original)) => {
+                original.write(global)?;
+                s.git_original = None;
+                return self.persist(&s);
+            }
+            _ => {}
+        }
+        drop(s);
+        self.sync_gitconfig(global)
+    }
+
+    /// Writes the active profile to the global Git configuration, if the user asked for that.
+    pub fn sync_gitconfig(&self, global: &Git) -> Result<()> {
+        let s = self.lock()?;
+        let Some(original) = &s.git_original else {
+            return Ok(());
+        };
+        let active = s
+            .active
+            .as_ref()
+            .and_then(|id| s.profiles.iter().find(|p| &p.id == id));
+        match active {
+            Some(p) => original.with_profile(p).write(global),
+            None => original.write(global),
+        }
     }
 
     /// A pasted token (personal access token, API token).
@@ -386,6 +459,7 @@ mod tests {
             ssh_key: None,
             signing_format: None,
             signing_key: None,
+            icon: None,
         }
     }
 
@@ -622,6 +696,66 @@ b"
                     )
                 ))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn an_icon_is_two_plain_words() {
+        assert_eq!(icon(Some("")).unwrap(), None);
+        assert_eq!(
+            icon(Some("graduation-cap/teal")).unwrap().as_deref(),
+            Some("graduation-cap/teal")
+        );
+        for bad in ["star", "a/b/c", "Star/red", "../x", "star/", "a b/red"] {
+            assert!(icon(Some(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_global_configuration_follows_the_profile_and_comes_back() {
+        let f = Fixture::new();
+        let file = f.dir.path().join("gitconfig");
+        std::fs::write(&file, "[user]\n\tname = Own Name\n[core]\n\teditor = vi\n").unwrap();
+        let global = Git::new(f.dir.path()).with_env("GIT_CONFIG_GLOBAL", file.to_str().unwrap());
+        let read = || GitIdentity::read(&global);
+        let before = read();
+
+        let store = f.store();
+        let mut signed = input("Work");
+        signed.signing_format = Some("ssh".into());
+        signed.signing_key = Some("/keys/work.pub".into());
+        let work = store.save(signed).unwrap();
+        let home = store.save(input("Home")).unwrap();
+
+        // Off: switching touches nothing.
+        store.set_active(Some(&work.id)).unwrap();
+        store.sync_gitconfig(&global).unwrap();
+        assert_eq!(read(), before);
+
+        store.set_gitconfig_sync(true, &global).unwrap();
+        assert_eq!(read().email.as_deref(), Some("ada@example.com"));
+        assert_eq!(read().signing_key.as_deref(), Some("/keys/work.pub"));
+
+        // The next profile does not sign, so nor does git; the choice survives a restart.
+        let store = f.store();
+        store.set_active(Some(&home.id)).unwrap();
+        store.sync_gitconfig(&global).unwrap();
+        assert_eq!(read().name.as_deref(), Some("Ada Lovelace"));
+        assert_eq!(read().signing_key, None);
+
+        store.set_active(None).unwrap();
+        store.sync_gitconfig(&global).unwrap();
+        assert_eq!(read(), before);
+
+        store.set_active(Some(&work.id)).unwrap();
+        store.sync_gitconfig(&global).unwrap();
+        store.set_gitconfig_sync(false, &global).unwrap();
+        assert_eq!(read(), before);
+        assert!(!store.snapshot().unwrap().sync_gitconfig);
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("editor = vi")
         );
     }
 }

@@ -319,6 +319,8 @@ export interface Profile {
   signing_format: string | null;
   signing_key: string | null;
   credentials: CredentialMeta[];
+  /** The picture the user chose, as `symbol/colour`; null shows the account's own. */
+  icon: string | null;
 }
 
 export interface ProfilesSnapshot {
@@ -326,8 +328,11 @@ export interface ProfilesSnapshot {
   active: string | null;
   /** False when the credential helper binary is missing next to the app. */
   helper_available: boolean;
-  /** The address in the user's own Git configuration, when no profile is active. */
+  /** The name and address in the user's own Git configuration: who they are with no profile. */
+  git_name: string | null;
   git_email: string | null;
+  /** The global Git configuration follows the active profile. */
+  sync_gitconfig: boolean;
 }
 
 export interface ProfileInput {
@@ -338,7 +343,11 @@ export interface ProfileInput {
   ssh_key: string | null;
   signing_format?: string | null;
   signing_key?: string | null;
+  icon?: string | null;
 }
+
+/** Makes the global Git configuration follow the active profile, or puts it back as it was. */
+export const setGitconfigSync = (on: boolean) => invoke<void>("set_gitconfig_sync", { on });
 
 export const listProfiles = () => invoke<ProfilesSnapshot>("list_profiles");
 
@@ -520,6 +529,16 @@ export const forkRepository = (
 
 /** Only paths already in the recents list are accepted; the backend refuses anything else. */
 export const openRecentRepo = (path: string) => invoke<RepoInfo>("open_recent_repo", { path });
+
+/** A repository at a glance: its branch and how many files changed. */
+export interface RepoOverview {
+  branch: string | null;
+  added: number;
+  modified: number;
+  deleted: number;
+}
+
+export const repoOverview = (path: string) => invoke<RepoOverview>("repo_overview", { path });
 
 export const removeRecentRepo = (path: string) => invoke<void>("remove_recent_repo", { path });
 

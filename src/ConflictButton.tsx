@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { predictMerge, type RefInfo } from "./ipc";
+import { ExternalLink, GitMerge, RefreshCw } from "lucide-react";
+import { predictMerge, type PullRequest, type RefInfo } from "./ipc";
+import { useT } from "./i18n";
 import { conflictTarget } from "./lib/conflicts";
-import { Tooltip } from "./ui";
+import { Button, PopoverButton, Tooltip } from "./ui";
 
 type Outcome =
   | { kind: "none"; reason: string }
@@ -29,22 +31,29 @@ const Ref = ({ name }: { name: string }) => <span className="tip-ref">{name}</sp
 
 /**
  * Would the current branch merge cleanly into the main branch? Asked of git without touching the working
- * tree (`merge-tree`), again whenever either branch moves, or when the button is pressed.
+ * tree (`merge-tree`), again whenever either branch moves. Pressing the button explains the answer and
+ * offers what usually comes next.
  */
 export function ConflictButton({
   repoId,
   branch,
   refs,
+  pr,
+  onOpenPr,
   onMerge,
   disabled,
 }: {
   repoId: number;
   branch: string | null;
   refs: RefInfo[];
-  /** Pressing the button merges the current branch into the main branch (`ref` is what was compared against). */
+  /** The branch's open pull request, if there is one. */
+  pr: PullRequest | null;
+  onOpenPr: (pr: PullRequest) => void;
+  /** Merges the current branch into the main branch (`ref` is what was compared against). */
   onMerge: (branch: string, ref: string) => void;
   disabled?: boolean;
 }) {
+  const t = useT();
   const plan = useMemo(() => conflictTarget(refs, branch), [refs, branch]);
   const [outcome, setOutcome] = useState<Outcome>({ kind: "none", reason: "" });
   const [again, setAgain] = useState(0);
@@ -73,64 +82,114 @@ export function ConflictButton({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repoId, key, again]);
 
-  const tip = (() => {
+  const files = outcome.kind === "conflicts" ? outcome.files : [];
+  /** A translated sentence with the branch's name set as a chip where `{branch}` stands. */
+  const about = (key: "conflict.clean" | "conflict.checking" | "conflict.failed", ref: string) => {
+    const [before, after] = t(key).split("{branch}");
+    return (
+      <>
+        {before}
+        <Ref name={ref} />
+        {after}
+      </>
+    );
+  };
+  const summary = (() => {
     switch (outcome.kind) {
       case "none":
         return outcome.reason;
       case "checking":
-        return <>Checking for conflicts against <Ref name={outcome.ref} /></>;
+        return about("conflict.checking", outcome.ref);
       case "clean":
-        return <>No conflicts detected against <Ref name={outcome.ref} /></>;
-      case "conflicts":
+        return about("conflict.clean", outcome.ref);
+      case "conflicts": {
+        const [before, after] = t("conflict.files", { count: files.length }).split("{branch}");
         return (
-          <div className="tip-conflicts">
-            <div>
-              {outcome.files.length === 1 ? "1 file would conflict" : `${outcome.files.length} files would conflict`} against <Ref name={outcome.ref} />
-            </div>
-            <ul>
-              {outcome.files.slice(0, SHOWN_FILES).map((f) => (
-                <li key={f}>{f}</li>
-              ))}
-              {outcome.files.length > SHOWN_FILES && <li className="more">…and {outcome.files.length - SHOWN_FILES} more</li>}
-            </ul>
-          </div>
+          <>
+            {before}
+            <Ref name={outcome.ref} />
+            {after}
+          </>
         );
+      }
       case "unsupported":
-        return "Conflict detection needs git 2.38 or newer";
+        return t("conflict.unsupported");
       case "failed":
-        return <>Could not check for conflicts against <Ref name={outcome.ref} /></>;
+        return about("conflict.failed", outcome.ref);
     }
   })();
+  const list = files.length > 0 && (
+    <ul>
+      {files.slice(0, SHOWN_FILES).map((f) => (
+        <li key={f}>{f}</li>
+      ))}
+      {files.length > SHOWN_FILES && <li className="more">{t("conflict.more", { count: files.length - SHOWN_FILES })}</li>}
+    </ul>
+  );
 
   const state = outcome.kind === "conflicts" ? "has-conflicts" : outcome.kind === "clean" ? "is-clean" : "";
-  const canMerge = plan.kind === "target" && !!branch;
-  const press = () => {
-    if (canMerge && branch) onMerge(branch, plan.ref);
-    else setAgain((n) => n + 1);
-  };
-  const hint = canMerge ? (
-    <div className="tip-hint">
-      Click to merge <Ref name={branch} /> into the main branch
-    </div>
-  ) : null;
   return (
-    <Tooltip
-      label={
-        <>
-          {tip}
-          {hint}
-        </>
-      }
+    <PopoverButton
+      width={340}
+      label={t("conflict.title")}
+      className="conflict-pop"
+      render={(props) => (
+        <Tooltip
+          label={
+            <div className="tip-conflicts">
+              {summary}
+              {list}
+            </div>
+          }
+        >
+          <button
+            className={`icon-btn conflict-btn ${state}`}
+            aria-label={t("conflict.title")}
+            disabled={disabled || outcome.kind === "none" || outcome.kind === "unsupported"}
+            {...props}
+          >
+            <ConflictIcon />
+            {files.length > 0 && <span className="conflict-count">{files.length}</span>}
+          </button>
+        </Tooltip>
+      )}
     >
-      <button
-        className={`icon-btn conflict-btn ${state}`}
-        aria-label="Conflict detection and merge"
-        disabled={disabled || outcome.kind === "none" || outcome.kind === "unsupported"}
-        onClick={press}
-      >
-        <ConflictIcon />
-        {outcome.kind === "conflicts" && <span className="conflict-count">{outcome.files.length}</span>}
-      </button>
-    </Tooltip>
+      {(close) => (
+        <>
+          <h3>{t(outcome.kind === "conflicts" ? "conflict.headConflicts" : outcome.kind === "clean" ? "conflict.headClean" : "conflict.title")}</h3>
+          <div className="tip-conflicts">
+            <p>{summary}</p>
+            {list}
+          </div>
+          <div className="conflict-actions">
+            {pr && (
+              <Button
+                icon={ExternalLink}
+                onClick={() => {
+                  close();
+                  onOpenPr(pr);
+                }}
+              >
+                {t("conflict.viewPr", { number: pr.number })}
+              </Button>
+            )}
+            {plan.kind === "target" && branch && (
+              <Button
+                icon={GitMerge}
+                onClick={() => {
+                  close();
+                  onMerge(branch, plan.ref);
+                }}
+              >
+                {t("conflict.merge", { branch })}
+              </Button>
+            )}
+            <Button variant="ghost" icon={RefreshCw} loading={outcome.kind === "checking"} onClick={() => setAgain((n) => n + 1)}>
+              {t("conflict.again")}
+            </Button>
+          </div>
+        </>
+      )}
+    </PopoverButton>
   );
 }

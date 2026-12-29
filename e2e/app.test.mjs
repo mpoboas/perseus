@@ -334,8 +334,9 @@ describe("Perseus", () => {
   it("undoes and redoes creating a branch", async () => {
     const before = git(repo, "branch", "--show-current").trim();
     await page.getByRole("button", { name: "Branch", exact: true }).click();
+    // The name is typed in the graph itself, at the commit the branch starts from.
     await page.getByLabel("Branch name").fill("undo-me");
-    await page.getByRole("button", { name: "Create and check out" }).click();
+    await page.keyboard.press("Enter");
     await page.getByText("Created undo-me").waitFor();
     assert.equal(git(repo, "branch", "--show-current").trim(), "undo-me");
 
@@ -394,7 +395,7 @@ describe("Perseus", () => {
     const button = page.getByRole("button", { name: "Conflict detection" });
     await button.locator(".conflict-count").waitFor({ timeout: 10000 });
     await button.hover();
-    await page.getByRole("tooltip").getByText("1 file would conflict").waitFor();
+    await page.getByRole("tooltip").getByText("1 file would conflict with").waitFor();
     await page.getByRole("tooltip").getByText("a.txt").waitFor();
 
     git(repo, "switch", "-q", "main");
@@ -412,16 +413,17 @@ describe("Perseus", () => {
     await new Promise((r) => setTimeout(r, 1500));
   });
 
-  it("merges the current branch into main when the conflict button is pressed", async () => {
+  it("offers to merge into main from the conflict button, without doing it at once", async () => {
     git(repo, "switch", "-q", "main");
     git(repo, "switch", "-q", "-c", "ship");
     writeFileSync(join(repo, "shipped.txt"), "to be merged\n");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "Ship it");
     const button = page.getByRole("button", { name: "Conflict detection" });
-    await button.hover();
-    await page.getByRole("tooltip").getByText("Click to merge").waitFor({ timeout: 10000 });
     await button.click();
+    const panel = page.getByRole("dialog", { name: "Conflict detection" });
+    await panel.getByText("Merges cleanly").waitFor({ timeout: 10000 });
+    await panel.getByRole("button", { name: "Merge ship into the main branch…" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText("Merge ship into main").waitFor();
     await dialog.getByText("No conflicts expected.").waitFor();

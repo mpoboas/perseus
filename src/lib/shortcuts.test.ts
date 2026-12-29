@@ -11,6 +11,7 @@ import {
   matches,
   parseBinding,
   resolve,
+  tabFromEvent,
 } from "./shortcuts";
 
 const ev = (key: string, mods: Partial<KeyEventLike> = {}, code = ""): KeyEventLike => ({
@@ -167,5 +168,21 @@ describe("display", () => {
   it("writes tooltip text the way each system does", () => {
     expect(bindingText("Mod+Z", true)).toBe("⌘Z");
     expect(bindingText("Mod+Z", false)).toBe("Ctrl+Z");
+  });
+});
+
+describe("tabFromEvent", () => {
+  const mod = { ctrlKey: true };
+  it("numbers the tabs from one, and nine is always the last", () => {
+    expect(tabFromEvent(ev("1", mod), 3, false)).toBe(0);
+    expect(tabFromEvent(ev("3", mod), 3, false)).toBe(2);
+    expect(tabFromEvent(ev("4", mod), 3, false)).toBeNull();
+    expect(tabFromEvent(ev("9", mod), 3, false)).toBe(2);
+  });
+  it("needs the main modifier alone", () => {
+    expect(tabFromEvent(ev("1"), 3, false)).toBeNull();
+    expect(tabFromEvent(ev("1", { ctrlKey: true, altKey: true }), 3, false)).toBeNull();
+    expect(tabFromEvent(ev("1", { metaKey: true }), 3, true)).toBe(0);
+    expect(tabFromEvent(ev("0", mod), 3, false)).toBeNull();
   });
 });

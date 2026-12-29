@@ -30,6 +30,8 @@ interface Props {
   onOpenDiff: (t: DiffTarget) => void;
   onStage: (paths: string[]) => void;
   onUnstage: (paths: string[]) => void;
+  /** Kept at the text now in the box, for a stash to be named after. Null when there is nothing the user wrote. */
+  draft?: { current: string | null };
   onCommit: (message: string, amend: boolean, noVerify: boolean) => Promise<boolean>;
   /** Whether the "Skip commit hooks" box starts ticked (Settings → Commit). */
   skipHooksDefault: boolean;
@@ -91,6 +93,7 @@ export function ChangesPanel({
   onResolve,
   loadLastMessage,
   loadTemplate,
+  draft,
   skipHooksDefault,
   largeFiles,
   onTrackLarge,
@@ -107,6 +110,7 @@ export function ChangesPanel({
   const [optionsOpen, setOptionsOpen] = usePref("changes.optionsOpen", false);
   const optionsSet = (skipHooks ? 1 : 0) + (coAuthors.length > 0 ? 1 : 0);
   const templateTried = useRef(false);
+  const templateLine = useRef("");
 
   // A repository's commit template pre-fills an empty box once.
   useEffect(() => {
@@ -115,10 +119,22 @@ export function ChangesPanel({
     void loadTemplate().then((t) => {
       if (!t) return;
       const [first, ...rest] = t.replace(/\r/g, "").split("\n");
+      templateLine.current = first;
       setSummary((s) => s || first);
       setDescription((d) => d || rest.join("\n").trim());
     });
   }, [status, loadTemplate]);
+
+  // A template or the message being amended is not a name the user gave to these changes.
+  const own = summary.trim();
+  const ownDraft = own && !amend && own !== templateLine.current.trim() ? own : null;
+  useEffect(() => {
+    if (!draft) return;
+    draft.current = ownDraft;
+    return () => {
+      draft.current = null;
+    };
+  }, [draft, ownDraft]);
 
   /** Amending starts from the previous message instead of an empty box. */
   const toggleAmend = (on: boolean) => {

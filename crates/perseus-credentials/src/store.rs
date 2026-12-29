@@ -129,44 +129,114 @@ fn check(cred: &Credential) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// The operating system's keychain.
+/// The operating system's keychain. On macOS it is reached through Apple's `security` tool (see
+/// `macos.rs`); elsewhere, and for what older versions stored on macOS, through its own interface.
 pub struct KeyringStore;
 
-impl KeyringStore {
-    fn entry(user: &str) -> Result<keyring::Entry, StoreError> {
-        keyring::Entry::new(SERVICE, user).map_err(|e| StoreError::Backend(e.to_string()))
+fn native_entry(user: &str) -> Result<keyring::Entry, StoreError> {
+    keyring::Entry::new(SERVICE, user).map_err(|e| StoreError::Backend(e.to_string()))
+}
+
+fn native_get(user: &str) -> Result<Option<String>, StoreError> {
+    match native_entry(user)?.get_password() {
+        Ok(json) => Ok(Some(json)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(StoreError::Backend(e.to_string())),
+    }
+}
+
+fn native_set(user: &str, json: &str) -> Result<(), StoreError> {
+    native_entry(user)?
+        .set_password(json)
+        .map_err(|e| StoreError::Backend(e.to_string()))
+}
+
+fn native_delete(user: &str) -> Result<(), StoreError> {
+    match native_entry(user)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(StoreError::Backend(e.to_string())),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod os {
+    pub use super::{native_delete as delete, native_get as get, native_set as set};
+}
+
+#[cfg(target_os = "macos")]
+mod os {
+    use super::{StoreError, native_delete, native_get, native_set};
+    use crate::macos::{self, Failure};
+
+    /// Not the name older versions used: an item keeps the access list it was made with, so theirs
+    /// would go on asking even when `security` rewrites it.
+    const SERVICE: &str = "perseus-git";
+
+    fn backend(f: Failure) -> StoreError {
+        StoreError::Backend(match f {
+            Failure::TooLong => "the token is too long".into(),
+            Failure::Tool(m) => m,
+        })
+    }
+
+    pub fn get(user: &str) -> Result<Option<String>, StoreError> {
+        if let Some(json) = macos::get(SERVICE, user).map_err(backend)? {
+            return Ok(Some(json));
+        }
+        // Stored by an older version. macOS may ask one last time; then it moves over.
+        let Some(json) = native_get(user)? else {
+            return Ok(None);
+        };
+        if macos::set(SERVICE, user, &json).is_ok() {
+            let _ = native_delete(user);
+        }
+        Ok(Some(json))
+    }
+
+    pub fn set(user: &str, json: &str) -> Result<(), StoreError> {
+        match macos::set(SERVICE, user, json) {
+            Ok(()) => {
+                let _ = native_delete(user);
+                Ok(())
+            }
+            // A few hosts give out very long tokens. Those keep the old way, prompts included.
+            Err(Failure::TooLong) => {
+                macos::delete(SERVICE, user).map_err(backend)?;
+                native_set(user, json)
+            }
+            Err(e) => Err(backend(e)),
+        }
+    }
+
+    pub fn delete(user: &str) -> Result<(), StoreError> {
+        macos::delete(SERVICE, user).map_err(backend)?;
+        native_delete(user)
     }
 }
 
 impl SecretStore for KeyringStore {
     fn get(&self, profile: &str, host: &str) -> Result<Option<Credential>, StoreError> {
         let (user, _) = key(profile, host)?;
-        match Self::entry(&user)?.get_password() {
-            Ok(json) => {
-                let cred: Credential = serde_json::from_str(&json)
-                    .map_err(|_| StoreError::Backend("stored credential is corrupt".into()))?;
-                Ok(Some(cred))
-            }
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(StoreError::Backend(e.to_string())),
-        }
+        os::get(&user)?
+            .map(|json| {
+                serde_json::from_str(&json)
+                    .map_err(|_| StoreError::Backend("stored credential is corrupt".into()))
+            })
+            .transpose()
     }
 
     fn set(&self, profile: &str, host: &str, cred: &Credential) -> Result<(), StoreError> {
         let (user, _) = key(profile, host)?;
         check(cred)?;
-        let json = serde_json::to_string(cred).expect("credential serialises");
-        Self::entry(&user)?
-            .set_password(&json)
-            .map_err(|e| StoreError::Backend(e.to_string()))
+        os::set(
+            &user,
+            &serde_json::to_string(cred).expect("credential serialises"),
+        )
     }
 
     fn delete(&self, profile: &str, host: &str) -> Result<(), StoreError> {
         let (user, _) = key(profile, host)?;
-        match Self::entry(&user)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(StoreError::Backend(e.to_string())),
-        }
+        os::delete(&user)
     }
 }
 
@@ -474,5 +544,34 @@ mod tests {
 
         s.delete(&profile, "test.invalid").unwrap();
         assert_eq!(s.get(&profile, "test.invalid").unwrap(), None);
+    }
+
+    /// A token saved by an older version moves to where `security` keeps them. Real keychain, as above.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn a_token_from_an_older_version_moves_over() {
+        let profile = format!("{:032x}", std::process::id() as u128 * 104_729);
+        let user = format!("{profile}@test.invalid");
+        let long = cred(&"x".repeat(4000));
+        native_set(&user, &serde_json::to_string(&cred("old")).unwrap()).unwrap();
+
+        assert_eq!(
+            KeyringStore.get(&profile, "test.invalid").unwrap(),
+            Some(cred("old"))
+        );
+        assert_eq!(native_get(&user).unwrap(), None);
+        assert!(crate::macos::get("perseus-git", &user).unwrap().is_some());
+
+        // One too long for the tool falls back, and leaves nothing stale behind.
+        KeyringStore.set(&profile, "test.invalid", &long).unwrap();
+        assert_eq!(
+            KeyringStore.get(&profile, "test.invalid").unwrap(),
+            Some(long)
+        );
+        assert_eq!(crate::macos::get("perseus-git", &user).unwrap(), None);
+
+        KeyringStore.delete(&profile, "test.invalid").unwrap();
+        assert_eq!(KeyringStore.get(&profile, "test.invalid").unwrap(), None);
     }
 }

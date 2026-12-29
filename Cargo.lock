@@ -4449,6 +4449,7 @@ dependencies = [
 name = "perseus-credentials"
 version = "0.2.0"
 dependencies = [
+ "base64 0.23.1",
  "keyring",
  "serde",
  "serde_json",

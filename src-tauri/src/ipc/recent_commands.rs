@@ -3,8 +3,11 @@ use std::path::Path;
 use tauri::State;
 
 use crate::error::{AppError, Result};
+use crate::git::cli::Git;
 use crate::git::repo::RepoInfo;
+use crate::git::status::{self, Overview};
 use crate::ipc::channels::AppState;
+use crate::ipc::commands::blocking;
 use crate::recents::{RecentStore, RecentView};
 
 #[tauri::command]
@@ -31,6 +34,17 @@ pub fn open_recent_repo(
     let info = state.repos.open(Path::new(&path))?;
     recents.touch(&info.path.to_string_lossy(), &info.name)?;
     Ok(info)
+}
+
+/// Branch and number of changes of a repository from the list, without opening it.
+#[tauri::command]
+pub async fn repo_overview(recents: State<'_, RecentStore>, path: String) -> Result<Overview> {
+    if !recents.contains(&path) {
+        return Err(AppError::Git(
+            "that repository is not in your recent list".into(),
+        ));
+    }
+    blocking(move || status::overview(&Git::new(path))).await
 }
 
 /// Marks a repository from the list as a favorite (or not). Paths outside the list are refused.

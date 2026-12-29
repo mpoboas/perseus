@@ -120,8 +120,9 @@ describe("Perseus keeping tabs per profile", () => {
   const labels = () => page.locator(".repo-tab-main span").allTextContents();
   const profile = async (name) => {
     await page.getByRole("button", { name: "Active profile" }).click();
-    // The profiles are choices of one, so the menu marks them as radio items.
-    await page.getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).click();
+    const panel = page.getByRole("dialog", { name: "Active profile" });
+    await panel.getByRole("button", { name: /^Current profile/ }).click();
+    await panel.getByRole("option", { name: new RegExp(`^${name}`) }).click();
   };
   const openFromPicker = async (name) => {
     await page.getByRole("button", { name: "Switch repository" }).click();
@@ -159,16 +160,17 @@ describe("Perseus keeping tabs per profile", () => {
     await app?.stop();
   });
 
-  it("starts a profile with the repository in front, and keeps the other profile's tabs for later", async () => {
+  it("starts a profile with a copy of the open tabs, and keeps the other profile's for later", async () => {
     await page.locator(".recent-main", { hasText: "fixture" }).click();
     await page.locator(".repo-tab.active", { hasText: "fixture" }).waitFor();
     await openFromPicker("second");
     assert.deepEqual(await labels(), ["fixture", "second"]);
 
     await profile("Home");
-    await page.getByText("Profile switched").waitFor();
-    await until(async () => (await labels()).length === 1, "Home starts with one tab");
-    assert.deepEqual(await labels(), ["second"]);
+    await page.getByText("Switched to Home").waitFor();
+    assert.deepEqual(await labels(), ["fixture", "second"]);
+    await page.getByRole("button", { name: "Close fixture" }).click();
+    await until(async () => (await labels()).join() === "second", "Home keeps one tab");
   });
 
   it("brings each profile's tabs back, and the repository that was in front", async () => {

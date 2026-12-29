@@ -11,7 +11,6 @@ import {
   GitBranch,
   GitPullRequest,
   PanelLeft,
-  RefreshCw,
   Search,
   Terminal,
   WandSparkles,
@@ -22,13 +21,14 @@ import {
   Star,
 } from "lucide-react";
 import { ConflictButton } from "./ConflictButton";
-import type { PullMode, PullRequest, RecentRepo, RefInfo, RepoInfo, RepoStatus } from "./ipc";
-import { type Key, useT } from "./i18n";
+import type { PullRequest, RecentRepo, RefInfo, RepoInfo, RepoStatus } from "./ipc";
+import { useT } from "./i18n";
+import { type PullDefault, PullMenu, pullLabel } from "./PullMenu";
 import { undoName } from "./lib/format";
 import { repoLabel, splitRecents } from "./lib/repos";
 import { bindingText, useBindings } from "./lib/shortcuts";
-import { Button, IconButton, Menu, MenuButton, Tooltip } from "./ui";
-import { Caret, PopIcon, StashIcon } from "./ui/icons";
+import { Button, IconButton, Menu, Tooltip } from "./ui";
+import { PopIcon, StashIcon } from "./ui/icons";
 import { Picker } from "./ui/Picker";
 
 interface Props {
@@ -45,17 +45,20 @@ interface Props {
   onToggleFavorite: (path: string, favorite: boolean) => void;
   /** Switches to a branch (a remote one gets a tracking branch). */
   onCheckout: (r: RefInfo) => void;
-  onFetch: () => void;
-  onPull: () => void;
+  /** Fetches or pulls, the way asked for. */
+  onPull: (how: PullDefault) => void;
   onPush: () => void;
-  /** The default for the Pull button: refuse, merge or rebase when history has diverged. */
-  pullMode: PullMode;
-  onPullMode: (m: PullMode) => void;
+  /** What the Pull button does when it is pressed. */
+  pullMode: PullDefault;
+  onPullMode: (m: PullDefault) => void;
   /** "force" pushes with a lease (confirmed first), "tags" pushes all tags. */
   onPushVariant: (v: "force" | "tags") => void;
+  /** Puts everything aside at once, named after the text in the commit box. */
   onStash: () => void;
+  /** Asks for a message first. */
+  onStashAs: () => void;
   onNewBranch: () => void;
-  /** The conflict button: merge the current branch into the main branch (`ref` is the branch it was checked against). */
+  /** From the conflict button: merge the current branch into the main branch (`ref` is the branch it was checked against). */
   onMergeIntoMain: (branch: string, ref: string) => void;
   /** What the next undo or redo would act on (null when there is nothing to do). */
   undoLabel: string | null;
@@ -74,9 +77,11 @@ interface Props {
   onCancelLoad: () => void;
   /** Searches the commits. */
   onSearch: () => void;
+  searching: boolean;
   onTerminal: () => void;
   /** The open pull request of the current branch, if there is one. */
   pr: PullRequest | null;
+  onOpenPr: (pr: PullRequest) => void;
   onPrMenu: (pr: PullRequest, x: number, y: number) => void;
 }
 
@@ -85,6 +90,7 @@ export function Toolbar(p: Props) {
   const keys = useBindings();
   const { repo, status, busy } = p;
   const publish = !!status?.branch && !status.upstream;
+  const [stashMenu, setStashMenu] = useState<{ x: number; y: number } | null>(null);
   const [pushMenu, setPushMenu] = useState<{ x: number; y: number } | null>(null);
   const [showAllRepos, setShowAllRepos] = useState(false);
   const recentRepos = p.recents.filter((r) => r.exists && r.path !== repo?.path);
@@ -112,6 +118,7 @@ export function Toolbar(p: Props) {
           caption={t("tb.captionRepository")}
           value={repoName}
           ariaLabel={t("tb.switchRepository")}
+          tooltip={repo?.path}
           disabled={busy}
           placeholder={t("tb.search")}
           width={290}
@@ -250,7 +257,7 @@ export function Toolbar(p: Props) {
                 );
               }}
             </Picker>
-            <ConflictButton repoId={repo.id} branch={status.branch} refs={p.refs} onMerge={p.onMergeIntoMain} disabled={busy} />
+            <ConflictButton repoId={repo.id} branch={status.branch} refs={p.refs} pr={p.pr} onOpenPr={p.onOpenPr} onMerge={p.onMergeIntoMain} disabled={busy} />
             {p.pr && (
               <Tooltip label={p.pr.title}>
                 <button
@@ -289,44 +296,16 @@ export function Toolbar(p: Props) {
             </Button>
           </Tooltip>
           <div className="split-btn">
-            <Tooltip
-              label={
-                status?.upstream
-                  ? t({ ff_only: "tb.pullFf", merge: "tb.pullMerge", rebase: "tb.pullRebase" }[p.pullMode] as Key)
-                  : t("tb.noUpstreamToPull")
-              }
-            >
-              <Button variant="tool" icon={ArrowDownToLine} disabled={busy || !status?.upstream} onClick={p.onPull}>
-                {t("tb.pull")}
+            <Tooltip label={t(p.pullMode === "fetch" || status?.upstream ? pullLabel(p.pullMode) : "tb.noUpstreamToPull")}>
+              <Button variant="tool" icon={ArrowDownToLine} disabled={busy || (p.pullMode !== "fetch" && !status?.upstream)} onClick={() => p.onPull(p.pullMode)}>
+                {t(p.pullMode === "fetch" ? "tb.fetch" : "tb.pull")}
                 {!!status?.behind && <span className="count-pill">{status.behind}</span>}
               </Button>
             </Tooltip>
-            <MenuButton
-              align="end"
-              minWidth={250}
-              items={[
-                { id: "fetch", label: t("tb.fetchTip"), icon: RefreshCw },
-                { id: "sep", separator: true },
-                { id: "sec", section: t("tb.pullWhenDiverged") },
-                { id: "ff_only", label: t("tb.pullRefuse"), checked: p.pullMode === "ff_only" },
-                { id: "merge", label: t("tb.pullMergeCommit"), checked: p.pullMode === "merge" },
-                { id: "rebase", label: t("tb.pullRebaseMine"), checked: p.pullMode === "rebase" },
-              ]}
-              onPick={(id) => (id === "fetch" ? p.onFetch() : p.onPullMode(id as PullMode))}
-              render={({ open: _open, ...props }) => (
-                <button className="split-arrow" aria-label={t("tb.pullOptions")} disabled={busy} {...props}>
-                  <Caret />
-                </button>
-              )}
-            />
+            <PullMenu value={p.pullMode} disabled={busy} canPull={!!status?.upstream} onDefault={p.onPullMode} onRun={p.onPull} />
           </div>
           <Tooltip
-            label={
-              <>
-                {publish ? t("tb.publishTip") : status?.upstream ? t("tb.pushTo", { upstream: status.upstream }) : t("tb.push")}
-                <div className="tip-hint">{t("tb.pushMore")}</div>
-              </>
-            }
+            label={publish ? t("tb.publishTip") : status?.upstream ? t("tb.pushTo", { upstream: status.upstream }) : t("tb.push")}
           >
             <Button
               variant="tool"
@@ -363,10 +342,31 @@ export function Toolbar(p: Props) {
             </Button>
           </Tooltip>
           <Tooltip label={t("tb.stashTip")}>
-            <Button variant="tool" icon={StashIcon} disabled={busy || !status?.entries.length} onClick={p.onStash}>
+            <Button
+              variant="tool"
+              icon={StashIcon}
+              disabled={busy || !status?.entries.length}
+              onClick={p.onStash}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setStashMenu({ x: e.clientX, y: e.clientY });
+              }}
+            >
               {t("tb.stash")}
             </Button>
           </Tooltip>
+          {stashMenu && (
+            <Menu
+              x={stashMenu.x}
+              y={stashMenu.y}
+              items={[{ id: "as", label: t("tb.stashAs") }]}
+              onClose={() => setStashMenu(null)}
+              onPick={() => {
+                setStashMenu(null);
+                p.onStashAs();
+              }}
+            />
+          )}
           <Tooltip label={t(p.stashCount > 0 ? "tb.popTip" : "tb.noStashes")}>
             <Button variant="tool" icon={PopIcon} disabled={busy || p.stashCount === 0} onClick={p.onPop}>
               {t("tb.pop")}
@@ -394,7 +394,7 @@ export function Toolbar(p: Props) {
         </Tooltip>
         {repo && (
           <Tooltip label={t("tb.searchCommits")} shortcut={keys.search[0]}>
-            <Button variant="tool" icon={Search} aria-label={t("tb.searchCommits")} onClick={p.onSearch}>
+            <Button variant="tool" icon={Search} aria-label={t("tb.searchCommits")} aria-pressed={p.searching} onClick={p.onSearch}>
               {t("tb.search")}
             </Button>
           </Tooltip>

@@ -16,7 +16,7 @@ use tauri::ipc::Channel;
 use crate::error::{AppError, Result};
 use crate::hosting::{Api, UreqApi};
 use crate::ipc::commands::blocking;
-use crate::ipc::profile_commands::global_identity;
+use crate::ipc::profile_commands::{global_git, global_identity};
 use crate::profiles::{ProfileInput, ProfileStore};
 
 #[derive(Default)]
@@ -245,6 +245,7 @@ fn profile_for(store: &ProfileStore, name: String, email: String, login: &str) -
         ssh_key: None,
         signing_format: None,
         signing_key: None,
+        icon: None,
     })?;
     Ok(made.id)
 }
@@ -340,6 +341,7 @@ pub async fn oauth_sign_in(
         store.set_oauth_credential(&id, &provider.host, credential)?;
         if store.active().is_none() {
             store.set_active(Some(&id))?;
+            store.sync_gitconfig(&global_git())?;
         }
         Ok(id)
     })

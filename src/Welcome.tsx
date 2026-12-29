@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Download, FolderOpen, FolderPlus, FolderX, GitBranch, LogIn, Pencil, Search, Star, X } from "lucide-react";
 import type { RecentRepo } from "./ipc";
 import { relativeTime } from "./lib/format";
@@ -7,6 +8,8 @@ import { useBindings } from "./lib/shortcuts";
 import { Button, IconButton, Shortcut } from "./ui";
 
 interface Props {
+  /** The New Tab page: the same choices without the introduction, and a search box. */
+  compact?: boolean;
   recents: RecentRepo[];
   busy: boolean;
   onOpen: () => void;
@@ -30,6 +33,7 @@ export function Logo({ height = 96 }: { height?: number }) {
 }
 
 export function Welcome({
+  compact,
   recents,
   busy,
   onOpen,
@@ -44,7 +48,9 @@ export function Welcome({
 }: Props) {
   const t = useT();
   const keys = useBindings();
-  const { favorites, others } = splitRecents(recents);
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const { favorites, others } = splitRecents(q ? recents.filter((r) => `${repoLabel(r)} ${r.name} ${r.path}`.toLowerCase().includes(q)) : recents);
 
   const row = (r: RecentRepo) => {
     const label = repoLabel(r);
@@ -79,7 +85,38 @@ export function Welcome({
   return (
     <main className="welcome">
       <div className="welcome-inner">
-        <div className="welcome-hero">
+        {compact && (
+          <div className="newtab-head">
+            <h1>{t("newtab.title")}</h1>
+            <div className="newtab-actions">
+              <Button variant="primary" icon={FolderOpen} disabled={busy} onClick={onOpen}>
+                {t("newtab.open")}
+              </Button>
+              <Button icon={Download} disabled={busy} onClick={onClone}>
+                {t("newtab.clone")}
+              </Button>
+              <Button icon={FolderPlus} disabled={busy} onClick={onInit}>
+                {t("newtab.create")}
+              </Button>
+            </div>
+            <label className="pk-search">
+              <Search size={15} />
+              <input
+                autoFocus
+                value={query}
+                placeholder={t("repos.search")}
+                aria-label={t("repos.search")}
+                spellCheck={false}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  const first = [...favorites, ...others].find((r) => r.exists);
+                  if (e.key === "Enter" && first) onOpenRecent(first.path);
+                }}
+              />
+            </label>
+          </div>
+        )}
+        {!compact && <div className="welcome-hero">
           <Logo />
           <h1>Perseus</h1>
           <p>{t("welcome.tagline")}</p>
@@ -106,7 +143,7 @@ export function Welcome({
               </Button>
             )}
           </div>
-        </div>
+        </div>}
 
         {favorites.length > 0 && (
           <section className="recents" aria-label={t("welcome.favoritesLabel")}>
@@ -119,7 +156,7 @@ export function Welcome({
           <h2>{t("welcome.recent")}</h2>
           {others.length === 0 ? (
             <p className="muted recents-empty">
-              {t(favorites.length > 0 ? "welcome.recentEmptyAfterFavorites" : "welcome.recentEmpty")}
+              {t(q ? "tb.noRepositoriesMatch" : favorites.length > 0 ? "welcome.recentEmptyAfterFavorites" : "welcome.recentEmpty")}
             </p>
           ) : (
             <ul>{others.map(row)}</ul>

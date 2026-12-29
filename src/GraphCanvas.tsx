@@ -198,6 +198,8 @@ interface Props {
   showDate: boolean;
   ghost: boolean;
   bands: boolean;
+  /** Asks for the name of a new branch, in the branch column of the commit it starts from. */
+  naming: { onCreate: (name: string) => void; onCancel: () => void } | null;
   onResizeRefs: (w: number) => void;
   onResizeAuthor: (w: number) => void;
   onResizeDate: (w: number) => void;
@@ -245,12 +247,14 @@ export function GraphCanvas({
   showDate,
   ghost: showGhost,
   bands: showBands,
+  naming,
   onResizeRefs,
   onResizeAuthor,
   onResizeDate,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const nameBox = useRef<HTMLFormElement>(null);
   const size = useRef({ w: 800, h: 600 });
   const [viewH, setViewH] = useState(600);
   const [scrollbarW, setScrollbarW] = useState(0);
@@ -346,6 +350,9 @@ export function GraphCanvas({
     const gW = PAD * 2 + Math.min(store.maxLanes, MAX_GRAPH_LANES) * LANE_W;
     const now = Date.now();
     const yOf = (display: number) => display * ROW_H - top;
+    if (nameBox.current && latest.current.headRow !== null) {
+      nameBox.current.style.transform = `translateY(${yOf(latest.current.headRow + off)}px)`;
+    }
 
     // The working-tree row belongs to HEAD's lane.
     const headLane = headIdx !== null ? (store.rows[headIdx]?.graph.lane ?? 0) : 0;
@@ -1123,6 +1130,37 @@ export function GraphCanvas({
         )}
         {!loading && count === 0 && (
           <EmptyState icon={GitCommitVertical} title="No commits yet" hint="Make your first commit from the working-tree row." />
+        )}
+
+        {naming && headRow !== null && (
+          <form
+            className="branch-name"
+            // The first position comes from the next drawing, which knows how far the list is scrolled.
+            ref={(el) => {
+              nameBox.current = el;
+              if (el) schedule();
+            }}
+            style={{ width: Math.max(refsW, 180) }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = String(new FormData(e.currentTarget).get("name") ?? "").trim();
+              if (name) naming.onCreate(name);
+            }}
+          >
+            <input
+              name="name"
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              aria-label={t("graph.branchName")}
+              placeholder={t("graph.branchNamePlaceholder")}
+              onBlur={naming.onCancel}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape") naming.onCancel();
+              }}
+            />
+          </form>
         )}
 
         {/* Interactive feedback lives in the DOM, above the canvas, and never takes pointer events. */}

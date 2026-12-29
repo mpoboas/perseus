@@ -104,6 +104,7 @@ mod tests {
             signing_format: None,
             signing_key: None,
             credentials: vec![],
+            icon: None,
         }
     }
 
@@ -332,6 +333,7 @@ mod profile_auth_flow {
                 ssh_key: None,
                 signing_format: None,
                 signing_key: None,
+                icon: None,
             })
             .unwrap();
         let host = format!("127.0.0.1:{port}");
@@ -366,6 +368,7 @@ mod profile_auth_flow {
             signing_format: None,
             signing_key: None,
             credentials: vec![],
+            icon: None,
         };
         let o = p.git_overrides(None).unwrap();
         assert!(!o.config.iter().any(|(k, _)| k == "commit.gpgsign"));

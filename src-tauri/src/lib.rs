@@ -118,6 +118,48 @@ fn webview2_browser_args() -> Option<String> {
     ))
 }
 
+/// The standard menu bar without *Close Window*: its ⌘W would close the whole app where the user
+/// means the repository tab, which the web view handles.
+#[cfg(target_os = "macos")]
+fn mac_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, MenuBuilder, SubmenuBuilder};
+    let info = app.package_info();
+    let about = AboutMetadata {
+        name: Some(info.name.clone()),
+        version: Some(info.version.to_string()),
+        ..Default::default()
+    };
+    MenuBuilder::new(app)
+        .items(&[
+            &SubmenuBuilder::new(app, &info.name)
+                .about(Some(about))
+                .separator()
+                .services()
+                .separator()
+                .hide()
+                .hide_others()
+                .show_all()
+                .separator()
+                .quit()
+                .build()?,
+            &SubmenuBuilder::new(app, "Edit")
+                .undo()
+                .redo()
+                .separator()
+                .cut()
+                .copy()
+                .paste()
+                .select_all()
+                .build()?,
+            &SubmenuBuilder::new(app, "View").fullscreen().build()?,
+            &SubmenuBuilder::new(app, "Window")
+                .minimize()
+                .maximize()
+                .build()?,
+        ])
+        .build()
+}
+
 pub fn run() {
     let mut builder = tauri::Builder::default();
     // A second launch (a `perseus-app://` link, or the shortcut again) hands over to the running
@@ -129,6 +171,10 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             links::show_window(app);
         }));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.menu(mac_menu);
     }
     builder
         .plugin(tauri_plugin_deep_link::init())
@@ -317,6 +363,7 @@ pub fn run() {
             patch_commands::apply_patch_file,
             profile_commands::list_profiles,
             profile_commands::save_profile,
+            profile_commands::set_gitconfig_sync,
             profile_commands::delete_profile,
             profile_commands::set_active_profile,
             profile_commands::set_credential,
@@ -327,6 +374,7 @@ pub fn run() {
             oauth_commands::oauth_cancel,
             recent_commands::list_recent_repos,
             recent_commands::open_recent_repo,
+            recent_commands::repo_overview,
             recent_commands::remove_recent_repo,
             recent_commands::set_repo_favorite,
             recent_commands::set_repo_alias,
