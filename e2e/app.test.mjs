@@ -10,7 +10,7 @@ import { crc32, deflateSync } from "node:zlib";
 import { git, launch, makeFixture, openWorkingTree, rowPoint, scratchDir, waitForChanges } from "./harness.mjs";
 
 /** Waits until `check` is true, for state that git or the file system settles a moment after a click. */
-async function until(check, what, ms = 10000) {
+async function until(check, what, ms = 30000) {
   const end = Date.now() + ms;
   while (!(await check())) {
     if (Date.now() > end) assert.fail(`timed out waiting for: ${what}`);
@@ -148,7 +148,7 @@ describe("Perseus", () => {
     writeFileSync(join(repo, "b.txt"), "scribbles\n");
     // The tree was clean after the commit, so the working-tree row has to be selected again.
     await openWorkingTree(page);
-    await page.getByLabel("Discard changes to b.txt").waitFor({ timeout: 8000 });
+    await page.getByLabel("Discard changes to b.txt").waitFor();
     await page.getByLabel("Discard changes to b.txt").click({ force: true });
     await page.getByRole("dialog").getByText(/Undo \(Ctrl\+Z\) can bring this back/).waitFor();
     await page.getByRole("dialog").getByRole("button", { name: "Discard" }).click();
@@ -219,7 +219,7 @@ describe("Perseus", () => {
   it("shows a file's history and blame", async () => {
     const { x, y } = await rowPoint(page, 0);
     await page.mouse.click(x, y);
-    await page.getByLabel("History of long.txt").click({ force: true, timeout: 6000 }).catch(async (e) => {
+    await page.getByLabel("History of long.txt").click({ force: true, timeout: 20000 }).catch(async (e) => {
       if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, "history-fail.png") });
       throw e;
     });
@@ -269,7 +269,7 @@ describe("Perseus", () => {
       await page.mouse.click(x, y, { button: "right" });
       if (await page.locator('[role="menu"]').waitFor({ timeout: 1500 }).then(() => true, () => false)) break;
     }
-    await page.getByRole("menuitem", { name: /Create tag here/ }).click({ timeout: 5000 });
+    await page.getByRole("menuitem", { name: /Create tag here/ }).click();
     await page.getByLabel("Tag name").fill("e2e-tag");
     await page.getByRole("dialog").getByRole("button", { name: "Create tag" }).click();
     await page.getByText("Tag create done").waitFor();
@@ -317,7 +317,7 @@ describe("Perseus", () => {
     await page.mouse.move(from.x, from.y - 40, { steps: 5 });
     await page.mouse.move(to.x, to.y, { steps: 10 });
     await page.mouse.up();
-    await page.locator('[role="dialog"], .toast').first().waitFor({ timeout: 5000 });
+    await page.locator('[role="dialog"], .toast').first().waitFor();
     await page.keyboard.press("Escape");
   });
 

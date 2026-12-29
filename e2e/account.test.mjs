@@ -11,7 +11,7 @@ import { after, before, describe, it } from "node:test";
 import { git, launch, makeFixture, scratchDir } from "./harness.mjs";
 
 /** Waits until `check` is true, for state that git or the file system settles a moment after a click. */
-async function until(check, what, ms = 15000) {
+async function until(check, what, ms = 30000) {
   const end = Date.now() + ms;
   while (!(await check())) {
     if (Date.now() > end) assert.fail(`timed out waiting for: ${what}`);

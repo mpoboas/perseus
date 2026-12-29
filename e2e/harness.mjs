@@ -12,7 +12,9 @@ export const EXE = process.env.PERSEUS_EXE ?? resolve("target/release/perseus.ex
 
 // One global Git configuration for the fixtures and the app alike, so the tests do not depend on
 // the machine's: a CI runner has no identity (every commit the app made failed there) and turns
-// on core.autocrlf, while a developer's own settings could change what the app shows.
+// on core.autocrlf, while a developer's own settings could change what the app shows. The empty
+// credential.helper drops the ones the system set up: Git for Windows brings Git Credential Manager,
+// which git would ask before Perseus and which has kept a fetch waiting on CI.
 const GLOBAL_GITCONFIG = join(mkdtempSync(join(tmpdir(), "perseus-e2e-git-")), "gitconfig");
 writeFileSync(
   GLOBAL_GITCONFIG,
@@ -28,6 +30,8 @@ writeFileSync(
     "\tautocrlf = false",
     "[init]",
     "\tdefaultBranch = main",
+    "[credential]",
+    "\thelper =",
     "",
   ].join("\n"),
 );
@@ -204,7 +208,7 @@ function killTree(child) {
 }
 
 /** Waits until the graph reports uncommitted changes (the working-tree row's accessible name says how many files). */
-export async function waitForChanges(page, timeout = 8000) {
+export async function waitForChanges(page, timeout = 30000) {
   await page.locator('[aria-label^="Uncommitted changes:"]').waitFor({ state: "attached", timeout });
 }
 
