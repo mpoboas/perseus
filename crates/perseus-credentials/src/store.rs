@@ -160,7 +160,7 @@ fn native_delete(user: &str) -> Result<(), StoreError> {
 
 #[cfg(not(target_os = "macos"))]
 mod os {
-    pub use super::{native_delete as delete, native_get as get, native_set as set};
+    pub(super) use super::{native_delete as delete, native_get as get, native_set as set};
 }
 
 #[cfg(target_os = "macos")]
