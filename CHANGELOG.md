@@ -2,7 +2,7 @@
 
 Commit subjects are the detailed changelog (`git log --format=%s`); this file is the summary for each release.
 
-## Unreleased
+## 0.3.0: closer to GitKraken, profiles that carry everything
 
 **Closer to GitKraken**
 - The window is laid out like GitKraken's: repository tabs in the title bar, repository and branch pickers, a
@@ -15,7 +15,6 @@ Commit subjects are the detailed changelog (`git log --format=%s`); this file is
 - The commit graph has square, rounded corners, colour bands that end in a bright edge, and branch labels of one
   width in their lane's colour. Midnight is the new default palette, with a neutral grey and its own lane colours;
   Slate and Indigo stay in *Settings → UI Customization*.
-
 - Tabs: hovering one shows the folder, dragging reorders them, a right-click renames, favorites or closes, and the
   arrow lists them with a search box. *New Tab* and *Repository management* are pages in the window, the second one with
   each repository's branch and changes. The bell keeps the messages that have already gone away.

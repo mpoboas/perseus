@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: "17 5 * * 1"
 
+# A new push makes the previous run of the same pull request pointless.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   security:
     runs-on: ubuntu-latest
@@ -61,9 +66,9 @@ jobs:
 
   # An unsigned Windows installer on every push: packaging surprises show up early, and the
   # end-to-end tests run against the same production executable.
+  # It does not wait for `check`: it is the longest job, and a failure should show as soon as it can.
   windows-build:
     runs-on: windows-latest
-    needs: check
     # The build takes about 15 minutes and the end-to-end tests about 12; never the 6-hour default.
     timeout-minutes: 60
     steps:
@@ -95,7 +100,6 @@ jobs:
   # Unsigned macOS and Linux bundles, so packaging problems on those platforms show up early.
   # They are not run by hand yet (see docs/roadmap.md): treat a green job as "it builds".
   other-bundles:
-    needs: check
     strategy:
       fail-fast: false
       matrix:
