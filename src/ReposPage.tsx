@@ -1,10 +1,10 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Download, FolderOpen, FolderPlus, FolderX, GitBranch, Pencil, Search, Star, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Download, FolderOpen, FolderPlus, FolderX, GitBranch, Pencil, Search, Star, X } from "lucide-react";
 import { type RecentRepo, type RepoOverview, repoOverview } from "./ipc";
 import { useT } from "./i18n";
 import { usePref } from "./lib/prefs";
 import { repoLabel, splitRecents } from "./lib/repos";
-import { Button, IconButton } from "./ui";
+import { Button, IconButton, usePopMenu } from "./ui";
 
 interface Props {
   recents: RecentRepo[];
@@ -67,11 +67,25 @@ export function ReposPage(p: Props) {
   const opened = p.open.map((path) => p.recents.find((r) => r.path === path)).filter((r): r is RecentRepo => !!r && match(r));
   const { favorites, others } = splitRecents(p.recents.filter(match));
 
+  const pop = usePopMenu();
   const row = (r: RecentRepo, isOpen: boolean) => {
     const o = summary ? overviews[r.path] : undefined;
     const label = repoLabel(r);
     return (
-      <li key={r.path} className={r.exists ? "repo-row" : "repo-row missing"}>
+      <li key={r.path} className={r.exists ? "repo-row" : "repo-row missing"}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          pop.open(e.clientX, e.clientY, [
+            { label: t("repos.openOne"), icon: FolderOpen, disabled: p.busy || !r.exists, run: () => p.onOpenRecent(r.path) },
+            "-",
+            { label: t(r.favorite ? "tabs.unfavorite" : "tabs.favorite"), icon: Star, run: () => p.onToggleFavorite(r.path, !r.favorite) },
+            { label: t("tabs.rename"), icon: Pencil, run: () => p.onRename(r.path) },
+            { label: t("repos.copyPath"), icon: Copy, run: () => void navigator.clipboard.writeText(r.path).catch(() => undefined) },
+            "-",
+            { label: t(isOpen ? "tabs.close" : "welcome.removeFromList", { name: label }), icon: X, run: () => (isOpen ? p.onCloseTab(r.path) : p.onRemoveRecent(r.path)) },
+          ]);
+        }}
+      >
         <button className="repo-row-main" disabled={p.busy || !r.exists} onClick={() => p.onOpenRecent(r.path)}>
           {r.exists ? <GitBranch size={15} /> : <FolderX size={15} />}
           <strong>{label}</strong>
@@ -123,6 +137,7 @@ export function ReposPage(p: Props) {
 
   return (
     <main className="repos-page">
+      {pop.node}
       <h1>{t("repos.title")}</h1>
       <div className="repos-bar">
         <Button variant="primary" icon={FolderOpen} disabled={p.busy} onClick={p.onOpen}>

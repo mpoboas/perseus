@@ -5,8 +5,6 @@ import {
   ChevronRight,
   GitCommitHorizontal,
   GitMerge,
-  Minus,
-  Plus,
   ShieldAlert,
   Trash2,
   Undo2,
@@ -39,6 +37,10 @@ interface Props {
   onAbort: () => void;
   /** Asks for confirmation, then throws the local changes of these paths away. */
   onDiscard: (paths: string[], untracked: boolean) => void;
+  /** Right click on files (all the chosen ones) of one list. */
+  onFileMenu: (group: ChangeGroup, entries: StatusEntry[], x: number, y: number) => void;
+  /** Right click on a folder. */
+  onDirMenu: (group: ChangeGroup, dir: string, entries: StatusEntry[], x: number, y: number) => void;
   onStash: () => void;
   /** Opens the conflict resolver for a file. */
   onResolve: (path: string) => void;
@@ -65,8 +67,10 @@ const COAUTHOR = /^[^<>\r\n]+ <[^<>\s@]+@[^<>\s@]+>$/;
 
 const paths = (e: StatusEntry): string[] => (e.orig_path ? [e.path, e.orig_path] : [e.path]);
 
+export type ChangeGroup = "conflicts" | "unstaged" | "staged";
+
 interface Group {
-  id: "conflicts" | "unstaged" | "staged";
+  id: ChangeGroup;
   title: string;
   entries: StatusEntry[];
   side: (e: StatusEntry) => WorkSide;
@@ -89,6 +93,8 @@ export function ChangesPanel({
   onContinue,
   onAbort,
   onDiscard,
+  onFileMenu,
+  onDirMenu,
   onStash,
   onResolve,
   loadLastMessage,
@@ -158,6 +164,8 @@ export function ChangesPanel({
   const [collapsed, setCollapsed] = usePref<Record<string, boolean>>("changes.collapsed", {});
   const { view, setView, sort, setSort } = useFileView();
   const [command, setCommand] = useState<TreeCommand | null>(null);
+  // Several files of one list, chosen with Ctrl or Shift: what the menu and the row buttons then act on.
+  const [chosen, setChosen] = useState<{ group: ChangeGroup; paths: string[]; anchor: string } | null>(null);
 
   if (!status) return <EmptyState icon={GitCommitHorizontal} title="No repository" hint="Open a repository to see its changes." />;
 
@@ -315,8 +323,29 @@ export function ChangesPanel({
         {groups.map((g) => {
           if (g.id === "conflicts" && g.entries.length === 0) return null;
           const open = !collapsed[g.id];
+          const live = chosen?.group === g.id ? g.entries.filter((e) => chosen.paths.includes(e.path)) : [];
+          /** The chosen files when `e` is one of them, else `e` alone. */
+          const target = (e: StatusEntry) => (live.length > 1 && live.includes(e) ? live : [e]);
+          const pick = (e: StatusEntry, ev: React.MouseEvent): boolean => {
+            if (ev.shiftKey && chosen?.group === g.id) {
+              // The rows between the two as they are on screen, so nothing in a closed folder is taken along.
+              const rows = [...(ev.currentTarget.closest("section")?.querySelectorAll<HTMLElement>(".file-row") ?? [])].map((x) => x.dataset.path ?? "");
+              const [a, b] = [rows.indexOf(chosen.anchor), rows.indexOf(e.path)].sort((x, y) => x - y);
+              if (a >= 0) setChosen({ ...chosen, paths: rows.slice(a, b + 1) });
+              return true;
+            }
+            if (ev.ctrlKey || ev.metaKey) {
+              const base = chosen?.group === g.id ? chosen.paths : [];
+              setChosen({ group: g.id, anchor: e.path, paths: base.includes(e.path) ? base.filter((p) => p !== e.path) : [...base, e.path] });
+              return true;
+            }
+            setChosen({ group: g.id, anchor: e.path, paths: [e.path] });
+            return false;
+          };
+          const move = (entries: StatusEntry[]) => (g.id === "staged" ? onUnstage(entries.flatMap(paths)) : onStage(entries.map((e) => e.path)));
           const renderFile = (e: StatusEntry, o: { depth: number; nameOnly: boolean }) => {
             const side = g.side(e);
+            const many = target(e).length;
             return (
               <FileRow
                 key={`${g.id}:${e.path}`}
@@ -327,14 +356,20 @@ export function ChangesPanel({
                 active={isActive(side, e)}
                 nameOnly={o.nameOnly}
                 depth={o.depth}
-                onOpen={() =>
+                picked={live.length > 1 && live.includes(e)}
+                onOpen={(ev) => {
+                  if (pick(e, ev)) return;
                   onOpenDiff({
                     kind: "work",
                     side,
                     path: e.path,
                     orig: side === "staged" ? e.orig_path : null,
-                  })
-                }
+                  });
+                }}
+                onMenu={(x, y) => {
+                  if (!live.includes(e)) setChosen({ group: g.id, anchor: e.path, paths: [e.path] });
+                  onFileMenu(g.id, target(e), x, y);
+                }}
                 trailing={
                   g.id === "conflicts" ? (
                     <Button size="sm" variant="primary" disabled={busy} onClick={() => onResolve(e.path)}>
@@ -352,14 +387,14 @@ export function ChangesPanel({
                           onClick={() => onDiscard([e.path], !!e.untracked)}
                         />
                       )}
-                      <IconButton
-                        icon={g.id === "staged" ? Minus : Plus}
-                        label={`${g.id === "staged" ? "Unstage" : "Stage"} ${e.path}`}
-                        size="sm"
-                        className="row-action"
+                      <button
+                        className={`row-action stage-btn btn-${g.id === "staged" ? "unstage" : "stage"}`}
+                        aria-label={`${g.id === "staged" ? "Unstage" : "Stage"} ${e.path}`}
                         disabled={busy}
-                        onClick={() => (g.id === "staged" ? onUnstage(paths(e)) : onStage([e.path]))}
-                      />
+                        onClick={() => move(target(e))}
+                      >
+                        {g.id === "staged" ? "Unstage" : "Stage"} {many > 1 ? `${many} Files` : "File"}
+                      </button>
                     </span>
                   )
                 }
@@ -401,7 +436,25 @@ export function ChangesPanel({
                   <p className="muted small group-empty">{g.empty}</p>
                 ) : (
                   <ul className="file-list">
-                    <FileListItems items={g.entries} view={view} sort={sort} statusOf={g.code} command={command} renderFile={renderFile} />
+                    <FileListItems items={g.entries} view={view} sort={sort} statusOf={g.code} command={command} renderFile={renderFile}
+                      onDirMenu={(dir, entries, x, y) => onDirMenu(g.id, dir, entries, x, y)}
+                      dirActions={
+                        g.id === "conflicts"
+                          ? undefined
+                          : (dir, entries) => (
+                              <span className="row-actions">
+                                <button
+                                  className={`row-action stage-btn btn-${g.id === "staged" ? "unstage" : "stage"}`}
+                                  aria-label={`${g.id === "staged" ? "Unstage" : "Stage"} the folder ${dir}`}
+                                  disabled={busy}
+                                  onClick={() => move(entries)}
+                                >
+                                  {g.id === "staged" ? "Unstage" : "Stage"} Folder
+                                </button>
+                              </span>
+                            )
+                      }
+                    />
                   </ul>
                 ))}
             </section>

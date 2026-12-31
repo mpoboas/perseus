@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Columns2, FileDiff, History, MinusCircle, PlusCircle, Rows3, Trash2, TriangleAlert, Users, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Code2, Columns2, FileDiff, History, MinusCircle, PlusCircle, Rows3, Trash2, TriangleAlert, Users, X } from "lucide-react";
 import { ImageDiff } from "./ImageDiff";
 import { type DiffTarget, type HunkPick, type Patch, type PatchMode, fetchPatch } from "./ipc";
 import { type DiffRow, parseDiff } from "./lib/diffParse";
@@ -29,6 +29,8 @@ interface Props {
   onPatch?: (path: string, mode: PatchMode, picks: HunkPick[], what: string) => void;
   /** Opens the file's history or blame dialog. */
   onHistory?: (path: string, view: "history" | "blame") => void;
+  /** Opens the file as it is in the working directory. */
+  onEdit?: (path: string) => void;
   busy?: boolean;
 }
 
@@ -64,7 +66,7 @@ function Code({ line }: { line: Rendered | undefined }) {
   );
 }
 
-export function DiffView({ repoId, target, version, onClose, onPatch, onHistory, busy }: Props) {
+export function DiffView({ repoId, target, version, onClose, onPatch, onHistory, onEdit, busy }: Props) {
   const [patch, setPatch] = useState<Patch | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -349,12 +351,13 @@ export function DiffView({ repoId, target, version, onClose, onPatch, onHistory,
             <IconButton icon={ChevronDown} label="Next change" size="sm" shortcut="Alt+Down" disabled={nextHunk === undefined} onClick={() => goTo(nextHunk)} />
           </div>
         )}
+        {onEdit && <IconButton icon={Code2} label="Open in the editor" size="sm" onClick={() => onEdit(target.path)} />}
         {onHistory && (
           <>
-            <Button size="sm" variant="ghost" onClick={() => onHistory(target.path, "blame")}>
+            <Button size="sm" variant="ghost" title="Who last changed each line" onClick={() => onHistory(target.path, "blame")}>
               <Users size={13} /> Blame
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => onHistory(target.path, "history")}>
+            <Button size="sm" variant="ghost" title="Every commit that changed this file" onClick={() => onHistory(target.path, "history")}>
               <History size={13} /> History
             </Button>
           </>

@@ -6,16 +6,17 @@ the first translation. *Settings → UI Customization → Language* switches at 
 
 ## What is translated
 
-The window you see first and the settings: the welcome screen, the toolbar and its menus and tooltips, the
-status bar, the keyboard-shortcut cheat sheet and its settings page, the navigation and Appearance page of
-Settings, and the shortcut recorder's messages. About 190 messages.
+The welcome screen, the title bar and its tabs, the toolbar and its menus, *New Tab* and *Repository management*, the status
+bar, the graph's column headers, the update notice, signing in, the keyboard-shortcut list, and in Settings the
+navigation, UI Customization (in part), Profiles, SSH, Integrations, Commit signing and Keyboard shortcuts. About 350
+messages.
 
 ## What is not (yet)
 
-Everything else is still written inline in English: the dialogs (clone, rebase, conflicts, profiles,
-maintenance, Gitflow, …), the sidebar, the changes panel, the diff and the other settings pages, error
-messages that come from Git or from the Rust backend, and relative times ("26d ago"). A message that is not
-in the catalogue simply stays English, so a half-translated window is safe, only uneven. Dates follow the
+Everything else is still written inline in English: the sidebar, the changes panel, the diff, the command palette, the
+right-click menus of the graph and files, most dialogs (clone, create, rebase, conflicts, stash, maintenance, Gitflow, …),
+the General settings page, error messages that come from Git or from the Rust backend, and relative times ("26d ago"). A message
+that is not in the catalogue simply stays English, so a half-translated window is safe, only uneven. Dates follow the
 system's own language through `toLocaleString`.
 
 ## How it works

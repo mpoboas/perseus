@@ -19,6 +19,10 @@
   --toolbar-h: 47px;
   --statusbar-h: 26px;
 
+  /* Tooltips are dark in every theme. */
+  --tip-bg: #0b0c10;
+  --tip-text: #f2f4f8;
+
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur-fast: 90ms;
   --dur: 160ms;

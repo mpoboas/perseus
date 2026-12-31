@@ -57,7 +57,7 @@ revisit them when `tauri` or `keyring` update.
 
 ## Known limits
 
-- The credential helper is not bundled into installers yet; it must sit next to the app.
 - The refresh lock file lives in the user's runtime/temp directory and is opened without
   `O_NOFOLLOW`; it is only an advisory lock and is never written to.
-- Project license is not chosen yet (`deny.toml` ignores unpublished workspace crates).
+- `deny.toml` skips the license check for the workspace's own crates, which are not published to a registry.
+- See the [threat model](threat-model.md) for the residual risks.

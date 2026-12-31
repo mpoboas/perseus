@@ -1,5 +1,7 @@
 # Performance
 
+Measured on 2026-11-02, before the 0.3.0 interface. The numbers have not been taken again since.
+
 Numbers measured on the production build (`pnpm tauri build --no-bundle`), Windows 11, a 150 Hz
 display, synthetic repositories from `scripts/make-perf-repo.mjs` (a long `main` with a side branch
 merged back every 40 commits, six authors). Reproduce with:

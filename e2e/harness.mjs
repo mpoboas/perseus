@@ -97,6 +97,12 @@ export async function launch({ recents = [], port = 9444, args = [], profiles = 
     JSON.stringify(recents.map((r) => ({ ...r, last_opened: Math.floor(Date.now() / 1000) }))),
   );
 
+  // Without this the first launch fills the screen, and the tests count on the configured size.
+  writeFileSync(
+    join(appdata, "dev.perseus.app", "window.json"),
+    JSON.stringify({ normal: { x: 0, y: 0, width: 1280, height: 800 }, maximized: false, fullscreen: false }),
+  );
+
   if (profiles) writeFileSync(join(appdata, "dev.perseus.app", "profiles.json"), JSON.stringify(profiles));
 
   const child = spawn(EXE, args, {

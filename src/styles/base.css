@@ -57,8 +57,17 @@ textarea {
   color: inherit;
 }
 
-button {
+button,
+summary,
+select,
+input[type="checkbox"],
+input[type="radio"],
+label:has(input[type="checkbox"], input[type="radio"]) {
   cursor: pointer;
+}
+:disabled,
+label:has(input:disabled) {
+  cursor: default;
 }
 
 code,

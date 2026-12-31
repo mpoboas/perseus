@@ -16,6 +16,12 @@ interface Props {
   onOpenFile: (oid: string, file: FileChange) => void;
   onFileHistory: (path: string) => void;
   onExportPatch: (oid: string) => void;
+  /** Right click on a file of the commit. */
+  onFileMenu: (oid: string, file: FileChange, x: number, y: number) => void;
+  onDirMenu: (dir: string, x: number, y: number) => void;
+  /** Files changed in the working directory, announced above the commit; 0 shows nothing. */
+  wipFiles: number;
+  onViewWip: () => void;
   signature: Signature | null;
 }
 
@@ -31,6 +37,10 @@ export function DetailPanel({
   onOpenFile,
   onFileHistory,
   onExportPatch,
+  onFileMenu,
+  onDirMenu,
+  wipFiles,
+  onViewWip,
   signature,
 }: Props) {
   const toast = useToast();
@@ -86,18 +96,31 @@ export function DetailPanel({
       nameOnly={o.nameOnly}
       depth={o.depth}
       onOpen={() => onOpenFile(detail.oid, f)}
+      onMenu={(x, y) => onFileMenu(detail.oid, f, x, y)}
       trailing={
-        <IconButton icon={History} label={`History of ${f.path}`} size="sm" className="row-action" onClick={() => onFileHistory(f.path)} />
+        <span className="row-actions">
+          <IconButton icon={History} label={`History of ${f.path}`} size="sm" className="row-action" onClick={() => onFileHistory(f.path)} />
+        </span>
       }
     />
   );
 
   return (
     <div className="detail">
+      {wipFiles > 0 && (
+        <div className="wip-banner">
+          <span>
+            {wipFiles} file change{wipFiles === 1 ? "" : "s"} in working directory
+          </span>
+          <button onClick={onViewWip}>View Changes</button>
+        </div>
+      )}
       <div className="detail-head">
         <div className="commit-line">
           <span className="commit-line-label">commit:</span>
-          <code className="selectable">{shortSha(detail.oid)}</code>
+          <button className="sha-chip link" title="Copy the full commit sha" onClick={() => void copy(detail.oid, "commit id")}>
+            <code>{shortSha(detail.oid)}</code>
+          </button>
           <IconButton icon={Copy} label="Copy commit id" size="sm" onClick={() => void copy(detail.oid, "commit id")} />
           <button className="sha-chip commit-line-end" onClick={() => onExportPatch(detail.oid)} title="Save this commit as a patch file">
             <Download size={11} /> Patch
@@ -170,7 +193,7 @@ export function DetailPanel({
       </div>
 
       <ul className="file-list">
-        <FileListItems items={files} view={view} sort={sort} statusOf={(f) => f.status} command={command} renderFile={fileRow} />
+        <FileListItems items={files} view={view} sort={sort} statusOf={(f) => f.status} command={command} renderFile={fileRow} onDirMenu={(dir, _files, x, y) => onDirMenu(dir, x, y)} />
         {files.length === 0 && <li className="muted pad">No file changes (an empty commit).</li>}
       </ul>
     </div>

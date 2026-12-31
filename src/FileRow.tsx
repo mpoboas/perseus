@@ -46,17 +46,32 @@ interface Props {
   /** Show only the file name (the tree view prints folders separately). */
   nameOnly?: boolean;
   depth?: number;
-  onOpen: () => void;
+  /** Chosen with Ctrl or Shift, together with others. */
+  picked?: boolean;
+  onOpen: (e: React.MouseEvent) => void;
+  /** Right click. */
+  onMenu?: (x: number, y: number) => void;
   /** Leading control (a checkbox in the Changes list). */
   leading?: ReactNode;
   /** Trailing control (hover actions). */
   trailing?: ReactNode;
 }
 
-export function FileRow({ path, origPath, code, stats, active, nameOnly, depth = 0, onOpen, leading, trailing }: Props) {
+export function FileRow({ path, origPath, code, stats, active, nameOnly, depth = 0, picked, onOpen, onMenu, leading, trailing }: Props) {
   const { dir, name } = splitPath(path);
   return (
-    <li className={active ? "file-row active" : "file-row"} style={{ paddingLeft: 8 + depth * 14 }}>
+    <li
+      className={`file-row${active ? " active" : ""}${picked ? " picked" : ""}`}
+      data-path={path}
+      style={{ paddingLeft: 8 + depth * 14 }}
+      onContextMenu={
+        onMenu &&
+        ((e) => {
+          e.preventDefault();
+          onMenu(e.clientX, e.clientY);
+        })
+      }
+    >
       {leading}
       <button className="file-main" onClick={onOpen} title={origPath ? `${origPath} → ${path}` : path}>
         <StatusIcon code={code} />

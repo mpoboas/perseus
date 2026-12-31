@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Download, FolderOpen, FolderPlus, FolderX, GitBranch, LogIn, Pencil, Search, Star, X } from "lucide-react";
+import { Copy, Download, FolderOpen, FolderPlus, FolderX, GitBranch, LogIn, Pencil, Search, Star, X } from "lucide-react";
 import type { RecentRepo } from "./ipc";
 import { relativeTime } from "./lib/format";
 import { repoLabel, splitRecents } from "./lib/repos";
 import { useT } from "./i18n";
 import { useBindings } from "./lib/shortcuts";
-import { Button, IconButton, Shortcut } from "./ui";
+import { Button, IconButton, Shortcut, usePopMenu } from "./ui";
 
 interface Props {
   /** The New Tab page: the same choices without the introduction, and a search box. */
@@ -52,10 +52,24 @@ export function Welcome({
   const q = query.trim().toLowerCase();
   const { favorites, others } = splitRecents(q ? recents.filter((r) => `${repoLabel(r)} ${r.name} ${r.path}`.toLowerCase().includes(q)) : recents);
 
+  const pop = usePopMenu();
   const row = (r: RecentRepo) => {
     const label = repoLabel(r);
     return (
-      <li key={r.path} className={r.exists ? "recent" : "recent missing"}>
+      <li key={r.path} className={r.exists ? "recent" : "recent missing"}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          pop.open(e.clientX, e.clientY, [
+            { label: t("repos.openOne"), icon: FolderOpen, disabled: busy || !r.exists, run: () => onOpenRecent(r.path) },
+            "-",
+            { label: t(r.favorite ? "tabs.unfavorite" : "tabs.favorite"), icon: Star, run: () => onToggleFavorite(r.path, !r.favorite) },
+            { label: t("tabs.rename"), icon: Pencil, run: () => onRename(r.path) },
+            { label: t("repos.copyPath"), icon: Copy, run: () => void navigator.clipboard.writeText(r.path).catch(() => undefined) },
+            "-",
+            { label: t("welcome.removeFromList", { name: label }), icon: X, run: () => onRemoveRecent(r.path) },
+          ]);
+        }}
+      >
         <button
           className="recent-main"
           disabled={busy || !r.exists}
@@ -84,6 +98,7 @@ export function Welcome({
 
   return (
     <main className="welcome">
+      {pop.node}
       <div className="welcome-inner">
         {compact && (
           <div className="newtab-head">

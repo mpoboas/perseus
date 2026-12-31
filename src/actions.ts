@@ -29,8 +29,8 @@ export type ActionRun =
   | { type: "interactive_rebase"; base: string; label: string }
   /** Opens the create-pull-request dialog for a local branch. */
   | { type: "create_pr"; branch: string }
-  /** Something that only changes what the app shows (hide a branch, …); runs immediately. */
-  | { type: "ui"; run: () => void };
+  /** Something the app does itself (hide a branch, …); gets the name typed in the dialog, if it asked for one. */
+  | { type: "ui"; run: (name: string) => void };
 
 export interface GraphAction {
   id: string;

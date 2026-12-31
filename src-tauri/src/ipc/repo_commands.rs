@@ -13,6 +13,7 @@ use crate::error::{AppError, Result};
 use crate::git::cli::GitOverrides;
 use crate::git::clone;
 use crate::git::repo::{RepoId, RepoInfo};
+use crate::git::validate;
 use crate::ipc::account_commands::Folders;
 use crate::ipc::channels::AppState;
 use crate::ipc::commands::blocking;
@@ -103,11 +104,31 @@ pub enum OpenIn {
     Editor,
 }
 
+/// A file of the working tree: it exists and, links followed, lies inside the repository.
+fn file_inside(root: &std::path::Path, rel: &str) -> Result<std::path::PathBuf> {
+    let gone = |_| AppError::Git(format!("{rel} is not in the working folder"));
+    let real_root = root.canonicalize().map_err(gone)?;
+    let file = root.join(validate::rel_path(rel)?);
+    if !file.canonicalize().map_err(gone)?.starts_with(&real_root) {
+        return Err(AppError::Git(format!(
+            "{rel} points outside the repository"
+        )));
+    }
+    Ok(file)
+}
+
 /// Opens the repository's folder in a file manager, terminal or editor. The path comes from the
-/// registry and is passed as a single argument, never through a shell.
+/// registry and is passed as a single argument, never through a shell. With `path`, a file of the
+/// repository is shown in the file manager or opened in the editor; it is never run.
 #[tauri::command]
-pub fn open_in(state: State<'_, AppState>, repo_id: RepoId, target: OpenIn) -> Result<()> {
+pub fn open_in(
+    state: State<'_, AppState>,
+    repo_id: RepoId,
+    target: OpenIn,
+    path: Option<String>,
+) -> Result<()> {
     let root = state.repos.git(repo_id)?.root().to_path_buf();
+    let file = path.map(|p| file_inside(&root, &p)).transpose()?;
     let spawn = |program: &str, args: &[&str]| -> Result<()> {
         let mut cmd = std::process::Command::new(program);
         cmd.args(args).current_dir(&root);
@@ -116,10 +137,36 @@ pub fn open_in(state: State<'_, AppState>, repo_id: RepoId, target: OpenIn) -> R
             .map_err(|e| AppError::Git(format!("could not start {program}: {e}")))
     };
     match target {
+        OpenIn::Folder if file.is_some() => {
+            let file = file.unwrap_or_default();
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                // Explorer reads its own command line: the comma belongs to the switch, only the path is quoted.
+                let shown = file.to_string_lossy().replace('/', "\\");
+                std::process::Command::new("explorer.exe")
+                    .raw_arg(format!("/select,\"{shown}\""))
+                    .spawn()
+                    .map(|_| ())
+                    .map_err(|e| AppError::Git(format!("could not start explorer: {e}")))
+            }
+            #[cfg(target_os = "macos")]
+            {
+                spawn("open", &["-R", file.to_string_lossy().as_ref()])
+            }
+            #[cfg(all(not(windows), not(target_os = "macos")))]
+            {
+                open::that(file.parent().unwrap_or(&root))
+                    .map_err(|e| AppError::Git(format!("could not open the folder: {e}")))
+            }
+        }
         OpenIn::Folder => {
             open::that(&root).map_err(|e| AppError::Git(format!("could not open the folder: {e}")))
         }
-        OpenIn::Editor => spawn("code", &[root.to_string_lossy().as_ref()]),
+        OpenIn::Editor => spawn(
+            "code",
+            &[file.as_ref().unwrap_or(&root).to_string_lossy().as_ref()],
+        ),
         OpenIn::Terminal => {
             #[cfg(windows)]
             {
@@ -137,6 +184,28 @@ pub fn open_in(state: State<'_, AppState>, repo_id: RepoId, target: OpenIn) -> R
             {
                 spawn("x-terminal-emulator", &[]).or_else(|_| spawn("gnome-terminal", &[]))
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_files_of_the_repository_can_be_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/a.txt"), "a").unwrap();
+        std::fs::write(dir.path().join("secret"), "s").unwrap();
+        assert!(file_inside(&root, "src/a.txt").is_ok());
+        assert!(file_inside(&root, "../secret").is_err());
+        assert!(file_inside(&root, "missing").is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.path().join("secret"), root.join("link")).unwrap();
+            assert!(file_inside(&root, "link").is_err());
         }
     }
 }

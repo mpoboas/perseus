@@ -11,6 +11,11 @@ cherry-picking several commits with reorder and squash, conflict detection again
 lease, undo and redo, commit and push, skipping hooks, one path or tree view of files, worktrees, maintenance,
 auto-fetch, deep links, reading diffs regardless of the user's own diff settings.
 
+## Built since
+
+Hovering a branch label highlights its commits; taking one side of a conflicted file from the list; stashing only some
+files.
+
 ## Worth building, in order
 
 "Size" follows the roadmap: S is 1-2 days, M 3-5 days.
@@ -21,9 +26,7 @@ auto-fetch, deep links, reading diffs regardless of the user's own diff settings
 |---|---|
 | Restore a file as it was in any commit | S |
 | Revert one hunk of an old commit | S |
-| Hovering a branch label highlights its commits | S |
 | Word wrap and "ignore whitespace" in the diff | S |
-| Take all of one side ("current" or "incoming") for a conflicted file from the list | S |
 | Remove a worktree and delete its branch in one step; show which worktrees have changes | S |
 | Fast-forward the local branch when checking out its remote one | S |
 | A visible warning when auto-fetch keeps failing | S |
@@ -34,7 +37,7 @@ auto-fetch, deep links, reading diffs regardless of the user's own diff settings
 |---|---|
 | Compare any two commits or branches, or the working tree with either | M |
 | Combined diff of several selected commits | M |
-| Stash only some files or hunks | M |
+| Stash only some hunks | M |
 | One working-tree row per worktree in the graph | M |
 | Pin a branch to the left of the graph, and a filter for "current branch and its target" | M |
 | Conflict detection that uses the pull request's target branch | M |

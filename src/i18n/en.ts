@@ -306,6 +306,8 @@ export const en = {
   "newtab.open": "Open",
   "newtab.clone": "Clone",
   "newtab.create": "Create",
+  "repos.openOne": "Open",
+  "repos.copyPath": "Copy path",
   "repos.title": "Repository management",
   "repos.browse": "Browse",
   "repos.clone": "Clone",

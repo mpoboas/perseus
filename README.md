@@ -11,44 +11,56 @@ A fast, free and open-source visual Git client. Perseus is built with [Tauri](ht
 (a Rust backend and the operating system's own web view) instead of Electron, so it starts quickly,
 uses little memory and stays responsive on very large histories.
 
-> **Status: first release (0.1.0).** Everyday Git, conflict resolution, interactive rebase and pull
-> requests for GitHub and GitLab work and are covered by tests. Windows is the best tested platform;
-> macOS builds as an app and a disk image and has been run; Linux builds in CI but has not been run by
-> hand. Installers are not code-signed yet. See [What is not done yet](#what-is-not-done-yet).
+> **Status: 0.4.0, not 1.0 yet.** Everyday Git, conflict resolution, interactive rebase and pull requests for GitHub
+> and GitLab work and are covered by tests. The end-to-end tests run on Windows; macOS is used day to day; Linux
+> builds in CI but has not been run by hand. Installers are on the
+> [releases page](https://github.com/mpoboas/perseus/releases/latest) and are not code-signed yet. See
+> [What is not done yet](#what-is-not-done-yet).
 
 ## What it does
 
 - **Commit graph** drawn on a canvas and streamed from Rust, so a repository with 100,000+ commits
-  scrolls smoothly. Branch, tag and remote labels, a working-tree row, hide/solo for branches.
+  scrolls smoothly. Branch, tag and remote labels, a working-tree row, hide/solo for branches, resizable columns,
+  a filter by author.
 - **Everyday Git**: stage and unstage files, **single hunks and single lines**, commit, amend with a
   pre-filled message, co-author trailers, stash, tags, branches (create, rename, delete, check out),
   merge, rebase, cherry-pick, revert, reset, fetch / pull / push (including force-with-lease), with a
   confirmation step for anything that rewrites history.
 - **Drag and drop** on the graph: drop a branch or commit on another to merge, rebase or cherry-pick,
   with a preview of conflicts before you agree.
-- **Conflict resolver**: ours / theirs / both, or edit the result by hand.
+- **Conflict resolver**: ours / theirs / both, or edit the result by hand. The toolbar says ahead of time whether your
+  branch would conflict with the main one.
 - **Interactive rebase** editor: reorder, squash, fixup, drop, reword.
 - **History tools**: file history, blame, search by message, author or content, patch export and apply.
 - **Several repositories** as tabs; clone and init from the app; submodules, linked worktrees and Git LFS.
-- **Identity profiles**: switch name, e-mail, SSH key, signing key and sign-in per profile, and have
-  Perseus pick the right one by remote (`github.com/acme/*`). Git's global configuration is never
-  modified.
-- **Sign-in without friction**: GitHub and GitLab OAuth (device flow / PKCE), or paste a token.
+- **Identity profiles**: each carries its author, sign-ins, SSH and signing keys, open tabs, theme and preferences.
+  Perseus can pick the right one by remote (`github.com/acme/*`). Git's global configuration is only written if you
+  turn on *Keep my .gitconfig updated*.
+- **Sign-in without friction**: *Sign in with GitHub* in one click, GitLab too (OAuth device flow), or paste a token.
   Secrets live in the operating system's keychain. Git and SSH password, passphrase and
   "trust this host?" questions are shown in a Perseus dialog and answered straight to the git
   process.
-- **SSH commit signing** and signature badges, with in-app key generation.
+- **Commit signing** with SSH or GPG keys and signature badges, with in-app SSH key generation.
 - **Pull requests and issues** for GitHub and GitLab: list, create, check out, merge, with CI status.
-- **Make it yours**: light, dark and system themes in two palettes, zoom, a command palette (`Ctrl+K`, `⌘K` on
+- **Make it yours**: light, dark and system themes in three palettes, zoom, a command palette (`Ctrl+K`, `⌘K` on
   a Mac), **every keyboard shortcut rebindable**, and an interface in English or European Portuguese.
 - **Accessible by design**: contrast checked against WCAG AA in every theme, keyboard-only use, the commit graph
   also offered to screen readers as a list, high-contrast modes ([details](docs/accessibility.md)).
+- **Updates itself** from GitHub Releases, after checking the signature; the automatic checks can be turned off.
 - A log of every git command run.
 
-No account is required, nothing is sent anywhere except to the Git hosts you talk to, and there is
-no telemetry.
+No account is required and there is no telemetry. Perseus talks to the Git hosts you use, to GitHub for updates and
+profile pictures (both can be turned off) and, only if you turn it on, to Gravatar.
 
-## Install and run
+## Install
+
+Download the installer for your system from the
+[latest release](https://github.com/mpoboas/perseus/releases/latest): `.exe` for Windows, `.dmg` for macOS 12 or later
+(Apple silicon and Intel), `.AppImage` or `.deb` for Linux. The installers are not code-signed, so Windows SmartScreen and
+macOS Gatekeeper warn on the first launch; the release notes say how to open them. Perseus needs
+[Git](https://git-scm.com) installed.
+
+## Build from source
 
 Prerequisites: [Git](https://git-scm.com), [Node.js](https://nodejs.org) 22+, [pnpm](https://pnpm.io)
 (`corepack enable pnpm`), a [Rust](https://rustup.rs) toolchain and, on Windows, the WebView2 runtime (already
@@ -87,15 +99,13 @@ pnpm tauri build --no-bundle && pnpm e2e    # end-to-end tests against the relea
 
 Perseus is not 1.0. The main gaps, all tracked in the [roadmap](docs/roadmap.md):
 
-- **Release engineering that needs the owner**: code-signing certificates, macOS notarization, the
-  auto-update signing key and the first public release. Until then installers are unsigned.
-- **macOS** builds as `Perseus.app` and a `.dmg`, passes the test suite and has been launched; it is signed
-  ad hoc only, so the first launch needs right-click → Open until the app is notarized. **Linux** builds in CI
-  but has not been run by hand.
-- No Bitbucket or Azure DevOps integration; no in-app terminal; no AI helpers (deliberately out of scope).
-- Workspaces, in-app pull request review and GPG signing.
-- A screen-reader pass (VoiceOver, NVDA) and the rest of the translation: most dialogs are still English
-  ([accessibility](docs/accessibility.md), [localisation](docs/localisation.md)).
+- **Code signing**: no Windows certificate and no macOS notarization, so the first launch shows a warning.
+- **Linux** has not been run by hand.
+- Bitbucket and Azure DevOps, in-app pull request review, workspaces, comparing two commits, and picking single lines
+  in the conflict resolver.
+- No terminal inside the app (*Terminal* opens your own) and no AI helpers.
+- A screen-reader pass (VoiceOver, NVDA) and the rest of the translation: most dialogs, the sidebar and the changes
+  panel are still English ([accessibility](docs/accessibility.md), [localisation](docs/localisation.md)).
 
 ## License
 

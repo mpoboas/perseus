@@ -261,13 +261,54 @@ describe("Perseus", () => {
     await page.getByText("Graph filtered (1)").waitFor({ state: "detached" });
   });
 
+  it("hides and shows a branch with the eye beside it, and opens its menu from the three dots", async () => {
+    const item = page.locator(".side-item", { hasText: "topic" }).first();
+    await item.hover();
+    await item.getByRole("button", { name: "Hide topic in the graph" }).click();
+    await page.getByText("Graph filtered (1)").waitFor();
+    await item.getByRole("button", { name: "Show topic in the graph" }).click();
+    await page.getByText("Graph filtered (1)").waitFor({ state: "detached" });
+    await item.getByRole("button", { name: "Branch actions" }).click();
+    await page.getByRole("menuitem", { name: "Copy branch name" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator('[role="menu"]').waitFor({ state: "detached" });
+  });
+
+  it("ignores, stages and unstages an untracked file from its right-click menu", async () => {
+    writeFileSync(join(repo, "e2e-noise.log"), "noise\n");
+    writeFileSync(join(repo, "e2e-new.txt"), "new\n");
+    await page.getByRole("button", { name: /View Changes/ }).or(page.locator(".changes")).first().waitFor();
+    const banner = page.getByRole("button", { name: "View Changes" });
+    if (await banner.count()) await banner.click();
+    const row = (name) => page.locator(".file-row", { hasText: name });
+    const pick = async (name, label) => {
+      await row(name).click({ button: "right" });
+      await page.getByRole("menuitem", { name: label }).click();
+    };
+    await row("e2e-new.txt").waitFor();
+    await pick("e2e-new.txt", "Stage file");
+    await until(() => git(repo, "diff", "--cached", "--name-only").includes("e2e-new.txt"), "the file is staged");
+    await page.getByLabel("Unstage e2e-new.txt").waitFor();
+    await pick("e2e-new.txt", "Unstage file");
+    await until(() => !git(repo, "diff", "--cached", "--name-only").includes("e2e-new.txt"), "the file is unstaged");
+
+    await page.getByLabel("Stage e2e-noise.log").waitFor();
+    await row("e2e-noise.log").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Ignore", exact: true }).hover();
+    await page.getByRole("menuitem", { name: "Ignore all *.log files" }).click();
+    await until(() => !git(repo, "status", "--porcelain").includes("e2e-noise.log"), "the file is ignored");
+    for (const f of ["e2e-noise.log", "e2e-new.txt", ".gitignore"]) rmSync(join(repo, f), { force: true });
+    await settle();
+  });
+
   it("creates a tag from the commit context menu", async () => {
     // The "Discard done" toast appears a moment before the status refresh removes the working-tree
-    // row, so the first click can land on that row (which has no menu). Retry like a user would.
+    // row, so the first click can land on that row (whose menu is another one). Retry like a user would.
     const { x, y } = await rowPoint(page, 0);
     for (let attempts = 0; attempts < 3; attempts++) {
       await page.mouse.click(x, y, { button: "right" });
-      if (await page.locator('[role="menu"]').waitFor({ timeout: 1500 }).then(() => true, () => false)) break;
+      if (await page.getByRole("menuitem", { name: /Create tag here/ }).waitFor({ timeout: 1500 }).then(() => true, () => false)) break;
+      await page.keyboard.press("Escape");
     }
     await page.getByRole("menuitem", { name: /Create tag here/ }).click();
     await page.getByLabel("Tag name").fill("e2e-tag");
@@ -829,7 +870,8 @@ describe("Perseus using Gitflow", () => {
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "add login");
     await openSection(page, "Gitflow");
-    await page.getByRole("button", { name: "Finish feature login" }).click({ force: true });
+    await page.getByRole("button", { name: "Actions for feature login" }).click({ force: true });
+    await page.getByRole("menuitem", { name: "Finish feature login" }).click();
     await page.getByRole("button", { name: "Finish feature", exact: true }).click();
     await page.getByText("Finished feature login").waitFor();
 

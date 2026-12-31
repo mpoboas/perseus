@@ -8,6 +8,7 @@ mod links;
 mod profiles;
 mod recents;
 mod watcher;
+mod window_state;
 
 use std::sync::Arc;
 
@@ -260,7 +261,17 @@ pub fn run() {
             {
                 window = window.decorations(false);
             }
-            window.build()?;
+            // Shown only once it is where it was left, so that it does not jump there.
+            let state_file = data_dir.join("window.json");
+            let state = window_state::load(&state_file);
+            let window = window.visible(false).build()?;
+            let placed =
+                window_state::restore(&window, &state, &window_state::screens(app.handle()));
+            if let Err(e) = placed {
+                eprintln!("perseus: could not restore the window's size: {e}");
+                window.show()?;
+            }
+            window_state::remember(&window, state_file, state);
 
             // The window (its title bar and its taskbar button) carries the white mark, which reads
             // on the dark chrome; the executable's own icon (`icons/icon.ico`) is the colour logo.

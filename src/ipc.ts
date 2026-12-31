@@ -206,7 +206,7 @@ export type PatchMode = "stage" | "unstage" | "discard";
 export type ResetMode = "soft" | "mixed" | "hard";
 
 export type GitAction =
-  | { action: "stash_push"; message?: string | null; include_untracked?: boolean }
+  | { action: "stash_push"; message?: string | null; include_untracked?: boolean; paths?: string[] }
   | { action: "stash_apply"; index: number }
   | { action: "stash_pop"; index: number }
   | { action: "stash_drop"; index: number }
@@ -221,6 +221,7 @@ export type GitAction =
   | { action: "reset"; mode: ResetMode; target: string }
   | { action: "revert"; oid: string; mainline?: number | null }
   | { action: "discard"; paths: string[]; untracked?: boolean }
+  | { action: "ignore"; pattern: string }
   | { action: "patch"; path: string; mode: PatchMode; hunks: HunkPick[] }
   | { action: "remote_add"; name: string; url: string }
   | { action: "remote_remove"; name: string }
@@ -229,6 +230,8 @@ export type GitAction =
 
 export interface StashEntry {
   index: number;
+  /** The commit that holds the stashed changes. */
+  oid: string;
   message: string;
   /** Unix seconds. */
   time: number;
@@ -743,7 +746,9 @@ export function createRepository(
 
 export type OpenIn = "folder" | "terminal" | "editor";
 
-export const openIn = (repoId: number, target: OpenIn) => invoke<void>("open_in", { repoId, target });
+/** With `path`, a file of the repository: shown in the file manager, or opened in the editor. */
+export const openIn = (repoId: number, target: OpenIn, path: string | null = null) =>
+  invoke<void>("open_in", { repoId, target, path });
 
 // ---- Conflicts, interactive rebase, conflict prediction ----
 
