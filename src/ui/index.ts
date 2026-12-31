@@ -7,3 +7,5 @@ export { ToastProvider, useToast } from "./Toast";
 export { Tooltip } from "./Tooltip";
 export { Popover, PopoverButton } from "./Popover";
 export { ProfilePicture } from "./ProfilePicture";
+export { TitleTips } from "./TitleTips";
+export { type PopEntry, usePopMenu } from "./usePopMenu";

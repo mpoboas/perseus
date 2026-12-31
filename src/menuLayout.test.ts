@@ -21,10 +21,10 @@ describe("layoutMenu", () => {
 
   it("orders entries by group with a divider between groups", () => {
     const actions = ids.filter((id) => !id.startsWith("sep-"));
-    expect(actions).toEqual(["checkout", "new-branch", "reset", "revert", "copy", "new-tag", "hide-ref"]);
+    expect(actions).toEqual(["checkout", "new-branch", "reset", "revert", "copy", "hide-ref", "new-tag"]);
     expect(ids.filter((id) => id.startsWith("sep-"))).toHaveLength(4);
     expect(ids[0]).toBe("checkout");
-    expect(ids[ids.length - 1]).toBe("hide-ref");
+    expect(ids[ids.length - 1]).toBe("new-tag");
   });
 
   it("folds the three resets into one flyout named after the branch", () => {

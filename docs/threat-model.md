@@ -48,6 +48,7 @@ external review. It is not a substitute for one.
 | Syntax colours as an injection route | The highlighter (`lib/highlight.ts`) turns text into tokens that React renders as text inside spans; it never builds HTML, so file content cannot add elements or attributes |
 | Gitflow writing repository config | `git/flow.rs` writes only the `gitflow.*` keys (the ones `git flow init` uses) to the repository's own config, after validating every branch name and prefix, and only when the user sets Gitflow up; global configuration is never touched |
 | Profiles writing the global Git configuration | Off until the user ticks *Keep my .gitconfig updated* in Settings → Profiles. Then only the name, e-mail and signing keys are written, with `git config --global` and validated values; what was there before is kept and put back when the option is turned off or no profile is in use |
+| A tampered update | The update is downloaded and checked in Rust: `tauri-plugin-updater` verifies its signature against the public key in `tauri.conf.json` before installing. The webview can only ask for a check or an install, never name an address |
 | Adding a submodule from a hostile address | The address passes the same validation as clone and remote URLs (no `ext::`, no leading `-`, no control characters) and the folder must be a relative path inside the repository. Git's `file` transport is allowed for this one command only when the address is a folder the user typed, never for `.gitmodules` entries from a repository |
 | Folders named by the webview | Never: a folder enters only through `choose_folder`, a native dialog opened from Rust, and the webview gets an opaque number back (plus the path to display). Clone, create and publish take that number; the last parent folder is remembered in the app data folder, not taken from the webview |
 | Account calls reaching the wrong host | The host must be `github.com`, `gitlab.com` or a GitHub/GitLab host the active profile holds a login for; the token is looked up by exact host. Repository names from the webview are checked segment by segment. The clone address comes from the host's own answer. The test redirect (`PERSEUS_TEST_HOST_ORIGIN`) works only with `PERSEUS_DATA_DIR` set and only for `http://127.0.0.1:<port>` |
@@ -64,7 +65,10 @@ external review. It is not a substitute for one.
   browsing a repository does not run them.
 - **SSH host trust** relies on the user comparing a fingerprint.
 - **Unsigned installers** until the owner supplies certificates; SmartScreen/Gatekeeper warnings
-  are expected until then. There is no auto-update yet, so no update channel to attack.
+  are expected until then.
+- **The update channel** is GitHub Releases over HTTPS. The app installs a bundle only if its signature matches the public key
+  compiled into it, so taking over the GitHub account is not enough: the updater's private key is needed too. That
+  key is a secret of the release workflow, so whoever can change that workflow can sign an update.
 - **No external audit** has taken place.
 - **On macOS any program running as the user can read the tokens without a prompt**, by running
   `/usr/bin/security` as Perseus does. This is a deliberate trade, the one GitHub's CLI makes: macOS ties an item to
@@ -72,7 +76,8 @@ external review. It is not a substitute for one.
   alternative was a password prompt after each update. The token goes in through the tool's standard input, never its
   arguments. Tokens too long for the tool (about 3 kB) stay in items of Perseus's own, which macOS does ask about.
 - **Linux** keychain/askpass behaviour is untested (Secret Service may be absent).
-- **GPG signing** is not supported; only SSH signing is.
+- **GPG signing** hands over to the `gpg` git finds, with the key id validated. Its passphrase prompt is GPG's own, outside
+  Perseus.
 - The loopback askpass port is reachable by other processes of the same user; the token is the only barrier.
 - The same kind of server gives the credential helper its tokens, with a port and a random token of its own. Whatever git
   starts (hooks included) inherits that environment and could ask for a token, as it already could by running

@@ -2,6 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  Check,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  GitCommitHorizontal,
+  Minus,
+  Plus,
+  Trash2,
   FolderOpen,
   Terminal,
   Code2,
@@ -36,7 +45,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { type Endpoint, type GraphAction, type Head, dropActions, menuActions } from "./actions";
-import { ChangesPanel } from "./ChangesPanel";
+import { type ChangeGroup, ChangesPanel } from "./ChangesPanel";
 import { CommandPalette, type PaletteItem } from "./CommandPalette";
 import { UpdateBanner, checkForUpdatesNow } from "./UpdateBanner";
 import { t } from "./i18n";
@@ -51,6 +60,9 @@ import {
   type CommitDetail,
   type DiffTarget,
   type FileChange,
+  type StatusEntry,
+  type Submodule,
+  type Worktree,
   type ChangeSet,
   type GitOp,
   type CiState,
@@ -194,7 +206,7 @@ import { retryAvatars, setAvatarRepo } from "./lib/avatars";
 import { undoName } from "./lib/format";
 import { moveTab, perseusLink, repoLabel, restoreTabs, swapTabSets, type TabSets } from "./lib/repos";
 import { layoutMenu } from "./menuLayout";
-import { IconButton, Menu, type MenuItem, Splitter, useToast } from "./ui";
+import { IconButton, Menu, type MenuItem, type PopEntry, Splitter, usePopMenu, useToast } from "./ui";
 import { Welcome } from "./Welcome";
 
 interface ActOptions {
@@ -207,7 +219,7 @@ interface ActOptions {
 }
 
 /** Actions that change files or the index, so their undo needs the file state. */
-const FILE_ACTIONS = new Set(["discard", "patch", "stash_push", "stash_apply", "stash_pop", "stash_drop"]);
+const FILE_ACTIONS = new Set(["ignore", "discard", "patch", "stash_push", "stash_apply", "stash_pop", "stash_drop"]);
 
 /** One step of the undo history: the branches before and after an action. */
 interface UndoEntry {
@@ -248,7 +260,8 @@ function App() {
   const pickedSet = useMemo(() => new Set(picked), [picked]);
   /** The commits offered to the cherry-pick dialog, oldest first. */
   const [pickCommits, setPickCommits] = useState<PickCommit[] | null>(null);
-  const [remotesOpen, setRemotesOpen] = useState(false);
+  /** The remotes dialog; a name opens it with that remote being edited. */
+  const [remotesOpen, setRemotesOpen] = useState<boolean | string>(false);
   /** The repository (by folder) being renamed. */
   const [renaming, setRenaming] = useState<string | null>(null);
   const [maintenanceOpen, setMaintenanceOpen] = useState(false);
@@ -292,6 +305,9 @@ function App() {
   const [progress, setProgress] = useState("");
   const [selected, setSelected] = useState<number | "wip" | null>(null);
   const [detail, setDetail] = useState<CommitDetail | null>(null);
+  /** A stash shown in the details panel: it is a commit, but not one of the graph's rows. */
+  const [peek, setPeek] = useState<string | null>(null);
+  const pop = usePopMenu();
   const [files, setFiles] = useState<FileChange[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -335,6 +351,7 @@ function App() {
   const [authorW, setAuthorW] = usePref("layout.authorW", 170);
   const [dateW, setDateW] = usePref("layout.dateW", 180);
   const [refsW, setRefsW] = usePref("layout.refsW", 190);
+  const [graphW, setGraphW] = usePref("layout.graphW", 0);
   const [dateStyle] = usePref<"absolute" | "relative">(KEYS.dateStyle, "absolute");
   const [showRefs] = usePref<boolean>(KEYS.graphRefs, true);
   const [showAuthor] = usePref<boolean>(KEYS.graphAuthor, true);
@@ -787,7 +804,7 @@ function App() {
         setRebaseBase({ oid: run.base, label: run.label });
         break;
       case "ui":
-        run.run();
+        run.run(name);
         break;
       case "copy":
         navigator.clipboard.writeText(run.text).then(
@@ -836,6 +853,19 @@ function App() {
     if (e.type === "ref" && e.kind === "branch" && e.isHead) {
       if (status?.upstream) out.push(plain("pull-head", "Pull (fast-forward if possible)", { type: "git", op: { op: "pull", mode: pullMode === "fetch" ? "ff_only" : pullMode } }));
       out.push(plain("push-head", status?.upstream ? "Push" : "Publish (set upstream)", { type: "git", op: { op: "push", set_upstream: !status?.upstream } }));
+    }
+    if (e.type === "ref" && e.kind === "branch" && remotes.length > 0) {
+      const now = refs.find((r) => r.kind === "branch" && r.name === e.name)?.upstream;
+      out.push({
+        id: "set-upstream",
+        title: "Set upstream…",
+        description: `The remote branch that ${e.name} pulls from and pushes to. It must already exist on the remote.`,
+        confirmLabel: "Set upstream",
+        needsName: true,
+        nameLabel: "Remote branch",
+        nameInitial: now ?? `${defaultRemote}/${e.name}`,
+        run: { type: "action", action: (upstream) => ({ action: "set_upstream", branch: e.name, upstream }) },
+      });
     }
     if (e.type === "ref" && e.kind !== "tag") {
       const name = e.kind === "remote" ? e.name.split("/").slice(1).join("/") : e.name;
@@ -895,6 +925,7 @@ function App() {
       pickedMenu(x, y);
       return;
     }
+    if (subject.kind === "wip") return openWipMenu(x, y);
     const e = endpointFor(subject);
     if (!e || busy) return;
     setMenu({
@@ -908,6 +939,172 @@ function App() {
         (a) => a.id !== "create-pr" || hosting,
       ),
     });
+  };
+
+  /** Stage, unstage and stash, from the panel and from the menus. */
+  const stageFiles = (paths: string[]) => void act("Staging…", "status", (id) => stagePaths(id, paths), { fail: "Could not stage", files: true });
+  const unstageFiles = (paths: string[]) => void act("Unstaging…", "status", (id) => unstagePaths(id, paths), { fail: "Could not unstage", files: true });
+  const bothPaths = (e: StatusEntry) => (e.orig_path ? [e.path, e.orig_path] : [e.path]);
+  const stashFiles = (entries: StatusEntry[]) =>
+    void doAction(
+      "Stashing…",
+      { action: "stash_push", message: null, include_untracked: entries.some((e) => e.untracked), paths: entries.flatMap(bothPaths) },
+      { done: entries.length === 1 ? `Stashed ${entries[0].path}` : `Stashed ${entries.length} files`, fail: "Could not stash" },
+    );
+
+  /** What the working directory row offers: everything at once. */
+  const openWipMenu = (x: number, y: number) => {
+    if (busy || !status) return;
+    const all = status.entries.filter((e) => !e.conflicted);
+    const unstaged = all.filter((e) => e.untracked || e.worktree);
+    const staged = all.filter((e) => e.index);
+    const plain = !status.operation;
+    pop.open(x, y, [
+      { label: "View changes", icon: Eye, run: selectWip },
+      "-",
+      unstaged.length > 0 && { label: "Stage all changes", icon: Plus, run: () => stageFiles(unstaged.map((e) => e.path)) },
+      staged.length > 0 && { label: "Unstage all changes", icon: Minus, run: () => unstageFiles(staged.flatMap(bothPaths)) },
+      "-",
+      plain && all.length > 0 && { label: "Stash all changes", icon: Archive, run: () => stash(draft.current, true) },
+      plain && all.length > 0 && { label: "Stash with a message…", run: () => setStashOpen(true) },
+      "-",
+      unstaged.length > 0 && { label: "Save the unstaged changes as a patch…", run: () => void doExportPatch({ source: "worktree", staged: false }) },
+      staged.length > 0 && { label: "Save the staged changes as a patch…", run: () => void doExportPatch({ source: "worktree", staged: true }) },
+      "-",
+      all.length > 0 && { label: "Discard all changes…", icon: Trash2, danger: true, run: () => askDiscardEntries(all) },
+    ]);
+  };
+
+  const showFile = (target: "folder" | "editor", path: string) => {
+    const info = repoRef.current;
+    if (info) void openIn(info.id, target, path).catch((e) => report("Could not open it", e));
+  };
+  const openHistory = (path: string, view: "history" | "blame") => {
+    setHistoryView(view);
+    setHistoryPath(path);
+  };
+  const absolutePath = (path: string) => {
+    const sep = repo?.path.includes("\\") ? "\\" : "/";
+    return [repo?.path.replace(/[\\/]+$/, "") ?? "", ...path.split("/")].join(sep);
+  };
+  const copyPaths = (paths: string[]): PopEntry[] => [
+    { label: paths.length > 1 ? "Copy file paths" : "Copy file path", icon: Copy, run: () => void copyText(paths.join("\n"), "Copied the path") },
+    { label: paths.length > 1 ? "Copy full paths" : "Copy full path", run: () => void copyText(paths.map(absolutePath).join("\n"), "Copied the full path") },
+  ];
+
+  /** Patterns for .gitignore: git reads these characters specially, and a name may contain them. */
+  const literal = (path: string) => path.replace(/[\\*?[\]!#]|\s+$/g, "\\$&");
+  const ignore = (pattern: string) =>
+    void doAction("Updating .gitignore…", { action: "ignore", pattern }, { done: `Ignoring ${pattern}`, fail: "Could not update .gitignore" });
+
+  const onFileMenu = (group: ChangeGroup, entries: StatusEntry[], x: number, y: number) => {
+    if (busy || entries.length === 0) return;
+    const one = entries.length === 1 ? entries[0] : null;
+    const files = one ? "file" : `${entries.length} files`;
+    if (group === "conflicts") {
+      const take = (how: "ours" | "theirs") => void (async () => {
+        for (const e of entries) if (!(await doResolve(e.path, { how }))) break;
+      })();
+      pop.open(x, y, [
+        one && { label: "Resolve…", icon: GitMerge, run: () => setResolvePath(one.path) },
+        { label: "Use the current version (ours)", run: () => take("ours") },
+        { label: "Use the incoming version (theirs)", run: () => take("theirs") },
+        { label: "Mark as resolved", icon: Check, run: () => stageFiles(entries.map((e) => e.path)) },
+        "-",
+        one && { label: "Open in the editor", icon: Code2, run: () => showFile("editor", one.path) },
+        one && { label: "Show in folder", icon: FolderOpen, run: () => showFile("folder", one.path) },
+        "-",
+        ...copyPaths(entries.map((e) => e.path)),
+      ]);
+      return;
+    }
+    const tracked = one && !one.untracked && one.index !== "A";
+    const there = one && one.worktree !== "D" && one.index !== "D";
+    const name = one?.path.split("/").pop() ?? "";
+    const dir = one?.path.slice(0, -name.length) ?? "";
+    const dot = name.lastIndexOf(".");
+    pop.open(x, y, [
+      group === "unstaged" && { label: `Stage ${files}`, icon: Plus, run: () => stageFiles(entries.map((e) => e.path)) },
+      group === "staged" && { label: `Unstage ${files}`, icon: Minus, run: () => unstageFiles(entries.flatMap(bothPaths)) },
+      !status?.operation && { label: `Stash ${files}`, icon: Archive, run: () => stashFiles(entries) },
+      group === "unstaged" && { label: `Discard changes to ${files}…`, icon: Undo2, danger: true, run: () => askDiscardEntries(entries) },
+      "-",
+      one?.untracked && {
+        label: "Ignore",
+        icon: EyeOff,
+        submenu: [
+          { label: `Ignore ${name}`, run: () => ignore(`/${literal(one.path)}`) },
+          dot > 0 && { label: `Ignore all *${name.slice(dot)} files`, run: () => ignore(`*${literal(name.slice(dot))}`) },
+          dir && { label: `Ignore everything in ${dir}`, run: () => ignore(`/${literal(dir)}`) },
+        ],
+      },
+      "-",
+      tracked && { label: "File history", icon: History, run: () => openHistory(one.path, "history") },
+      tracked && { label: "File blame", icon: Users, run: () => openHistory(one.path, "blame") },
+      "-",
+      there && { label: "Open in the editor", icon: Code2, run: () => showFile("editor", one.path) },
+      there && { label: "Show in folder", icon: FolderOpen, run: () => showFile("folder", one.path) },
+      "-",
+      ...copyPaths(entries.map((e) => e.path)),
+    ]);
+  };
+
+  const onDirMenu = (group: ChangeGroup, dir: string, entries: StatusEntry[], x: number, y: number) => {
+    if (busy) return;
+    pop.open(x, y, [
+      group !== "staged" && { label: "Stage all in this folder", icon: Plus, run: () => stageFiles(entries.map((e) => e.path)) },
+      group === "staged" && { label: "Unstage all in this folder", icon: Minus, run: () => unstageFiles(entries.flatMap(bothPaths)) },
+      group !== "conflicts" && !status?.operation && { label: "Stash all in this folder", icon: Archive, run: () => stashFiles(entries) },
+      group === "unstaged" && { label: "Discard all in this folder…", icon: Undo2, danger: true, run: () => askDiscardEntries(entries) },
+      "-",
+      entries.every((e) => e.untracked) && { label: "Ignore this folder", icon: EyeOff, run: () => ignore(`/${literal(dir)}/`) },
+      { label: "Show in folder", icon: FolderOpen, run: () => showFile("folder", dir) },
+      "-",
+      ...copyPaths([dir]),
+    ]);
+  };
+
+  /** A file of a commit: it may no longer exist in the working folder, which opening it then says. */
+  const onCommitFileMenu = (oid: string, f: FileChange, x: number, y: number) => {
+    const url = webLink("commit", oid)?.replace(/\/commit\/([^/]+)$/, "/blob/$1/");
+    const link = url && url + f.path.split("/").map(encodeURIComponent).join("/");
+    pop.open(x, y, [
+      { label: "View the changes", icon: Eye, run: () => setDiff({ kind: "commit", oid, path: f.path, orig: f.orig_path }) },
+      { label: "File history", icon: History, run: () => openHistory(f.path, "history") },
+      f.status !== "D" && { label: "File blame", icon: Users, run: () => openHistory(f.path, "blame") },
+      "-",
+      { label: "Open in the editor", icon: Code2, run: () => showFile("editor", f.path) },
+      { label: "Show in folder", icon: FolderOpen, run: () => showFile("folder", f.path) },
+      "-",
+      ...copyPaths([f.path]),
+      f.status !== "D" && !peek && link && { label: `Copy link to this file on ${hosting?.host}`, run: () => void copyText(link, "Copied the link") },
+    ]);
+  };
+
+  /** Discards a mix of tracked and untracked files with a single question. */
+  const askDiscardEntries = (entries: StatusEntry[]) => {
+    const fresh = entries.filter((e) => e.untracked).map((e) => e.path);
+    const known = entries.filter((e) => !e.untracked).map((e) => e.path);
+    if (fresh.length === 0 || known.length === 0) return askDiscard(fresh.length > 0 ? fresh : known, fresh.length > 0);
+    setConfirm([
+      {
+        id: "discard",
+        title: `Discard changes to ${entries.length} files`,
+        description: `Restores ${known.length} to the last committed version and deletes ${fresh.length} that git does not track.`,
+        warning: "The deleted files cannot be brought back.",
+        confirmLabel: "Discard",
+        danger: true,
+        run: {
+          type: "ui",
+          run: () =>
+            void (async () => {
+              if (await doAction("discard…", { action: "discard", paths: known, untracked: false }, { fail: "Discard failed" })) {
+                await doAction("discard…", { action: "discard", paths: fresh, untracked: true }, { done: "Discard done", fail: "Discard failed" });
+              }
+            })(),
+        },
+      },
+    ]);
   };
 
   /** Throwing changes away always asks first. Tracked files can be brought back with Undo; untracked ones cannot. */
@@ -939,6 +1136,16 @@ function App() {
   };
   const hideRef = (name: string) =>
     changeFilter({ hidden: [...new Set([...filter.hidden, name])], solo: filter.solo.filter((s) => s !== name) });
+  /** The eye beside a row: with some refs shown alone, it adds to or takes from those. */
+  const showRefsInGraph = (names: string[], visible: boolean) => {
+    const set = new Set(names);
+    const others = (list: string[]) => list.filter((n) => !set.has(n));
+    if (filter.solo.length > 0) {
+      changeFilter({ hidden: filter.hidden, solo: visible ? [...others(filter.solo), ...names] : others(filter.solo) });
+    } else {
+      changeFilter({ hidden: visible ? others(filter.hidden) : [...others(filter.hidden), ...names], solo: [] });
+    }
+  };
   const soloRef = (name: string) => changeFilter({ hidden: [], solo: [name] });
   const clearFilter = () => changeFilter({ hidden: [], solo: [] });
   const filterCount = filter.hidden.length + filter.solo.length;
@@ -1311,11 +1518,11 @@ function App() {
     }
   };
 
-  const newWorktreeFor = async (branch: string) => {
+  const newWorktreeFor = async (branch: string, create = false) => {
     const info = repoRef.current;
     if (!info) return;
     try {
-      const where = await addWorktree(info.id, branch, false);
+      const where = await addWorktree(info.id, branch, create);
       if (where) {
         toast.success(`Created a worktree for ${branch}`);
         void loadRefs(info);
@@ -1323,6 +1530,127 @@ function App() {
     } catch (e) {
       report("Could not create the worktree", e);
     }
+  };
+
+  const askNewWorktree = () =>
+    setConfirm([
+      {
+        id: "new-worktree",
+        title: "New worktree",
+        description: "Checks a branch out in a folder of its own, beside this one. A branch that does not exist yet is created from the current commit.",
+        confirmLabel: "Choose folder",
+        needsName: true,
+        nameLabel: "Branch",
+        run: {
+          type: "ui",
+          run: (branch) => void newWorktreeFor(branch, !refs.some((r) => r.kind === "branch" && r.name === branch)),
+        },
+      },
+    ]);
+
+  const askRemoveWorktree = (w: Worktree) =>
+    setConfirm([
+      {
+        id: "remove-worktree",
+        title: `Remove the worktree for ${w.branch ?? w.path}`,
+        description: `Deletes the folder ${w.path}. Commits stay in the repository.`,
+        warning: "Uncommitted changes in that folder are lost.",
+        confirmLabel: "Remove",
+        danger: true,
+        run: {
+          type: "ui",
+          run: () =>
+            void act("Removing worktree…", "all", (id) => removeWorktree(id, w.path), {
+              done: "Worktree removed",
+              fail: "Could not remove the worktree",
+            }),
+        },
+      },
+    ]);
+
+  const onWorktreeMenu = (w: Worktree, x: number, y: number) => {
+    if (busy) return;
+    pop.open(x, y, [
+      !w.is_main && { label: "Open this worktree", icon: FolderOpen, run: () => void openNested(w.path) },
+      { label: "Go to its commit", icon: GitCommitHorizontal, run: () => jumpTo(w.head) },
+      "-",
+      w.branch && { label: "Copy branch name", icon: Copy, run: () => void copyText(w.branch ?? "", "Copied the branch name") },
+      { label: "Copy folder path", run: () => void copyText(w.path, "Copied the path") },
+      "-",
+      !w.is_main && { label: "Remove worktree…", icon: Trash2, danger: true, disabled: w.locked, hint: w.locked ? "locked" : undefined, run: () => askRemoveWorktree(w) },
+    ]);
+  };
+
+  const updateModules = (path: string | null) =>
+    void act("Updating submodules…", "all", (id) => updateSubmodules(id, path), {
+      done: path ? `Updated ${path}` : "Submodules updated",
+      fail: "Could not update the submodules",
+    });
+
+  const onSubmoduleMenu = (m: Submodule, x: number, y: number) => {
+    if (busy) return;
+    const here = m.state !== "uninitialized";
+    pop.open(x, y, [
+      here && { label: "Open this submodule", icon: FolderOpen, run: () => void openNested(m.path) },
+      { label: here ? "Update this submodule" : "Download this submodule", icon: RefreshCw, run: () => updateModules(m.path) },
+      { label: "Update all submodules", run: () => updateModules(null) },
+      "-",
+      here && { label: "Show in folder", run: () => showFile("folder", m.path) },
+      { label: "Copy path", icon: Copy, run: () => void copyText(m.path, "Copied the path") },
+    ]);
+  };
+
+  const onFlowMenu = (kind: FlowKind, name: string, x: number, y: number) => {
+    if (!busy) pop.open(x, y, [{ label: `Finish ${kind} ${name}`, icon: GitMerge, run: () => setFlowDialog({ type: "finish", kind, name }) }]);
+  };
+
+  const onIssueMenu = (issue: Issue, x: number, y: number) =>
+    pop.open(x, y, [
+      { label: "Open in the browser", icon: ExternalLink, run: () => openIssue(issue) },
+      { label: "Copy link", icon: Copy, run: () => void copyText(issue.url, "Copied the link") },
+      { label: "Copy issue number", run: () => void copyText(`#${issue.number}`, "Copied the number") },
+    ]);
+  const openIssue = (issue: Issue) => {
+    const info = repoRef.current;
+    if (info) void openInBrowser(info.id, issue.url).catch((e) => report("Could not open the page", e));
+  };
+
+  const onRemoteMenu = (name: string, x: number, y: number) => {
+    if (busy) return;
+    const remote = remotes.find((r) => r.name === name);
+    const names = refs.filter((r) => r.kind === "remote" && r.name.startsWith(`${name}/`)).map((r) => r.name);
+    const shown = names.some((n) => (filter.solo.length > 0 ? filter.solo.includes(n) : !filter.hidden.includes(n)));
+    const web = name === defaultRemote ? hosting?.web_url : null;
+    pop.open(x, y, [
+      { label: remotes.length > 1 ? "Fetch all remotes" : `Fetch ${name}`, icon: ArrowDownToLine, run: () => void gitOp("Fetching…", fetchOp(), { done: "Fetch complete", fail: "Fetch failed" }) },
+      "-",
+      remote && { label: `Edit ${name}…`, icon: Pencil, run: () => setRemotesOpen(name) },
+      remote && {
+        label: `Remove ${name}…`,
+        icon: Trash2,
+        danger: true,
+        run: () =>
+          setConfirm([
+            {
+              id: "remove-remote",
+              title: `Remove the remote ${name}`,
+              description: `Forgets ${remote.fetch_url} and its branches here. Nothing changes on the remote itself.`,
+              confirmLabel: "Remove",
+              danger: true,
+              run: { type: "action", action: { action: "remote_remove", name } },
+            },
+          ]),
+      },
+      "-",
+      web && repo && { label: `View ${name} on ${hosting?.host}`, icon: ExternalLink, run: () => void openInBrowser(repo.id, web).catch((e) => report("Could not open the page", e)) },
+      "-",
+      names.length > 0 && { label: shown ? `Hide ${name} in the graph` : `Show ${name} in the graph`, icon: shown ? EyeOff : Eye, run: () => showRefsInGraph(names, !shown) },
+      names.length > 0 && { label: `Show only ${name}`, run: () => changeFilter({ hidden: [], solo: names }) },
+      filterCount > 0 && { label: "Show every branch again", run: clearFilter },
+      "-",
+      // An address can carry a password: that part never reaches the clipboard.
+      remote && { label: `Copy link to ${name}`, icon: Copy, run: () => void copyText(remote.fetch_url.replace(/^(\w+:\/\/)[^/@]*@/, "$1"), "Copied the address") },
+    ]);
   };
 
   const onStashMenu = (entry: StashEntry, x: number, y: number) => {
@@ -1581,6 +1909,7 @@ function App() {
     setStatus(null);
     setDiff(null);
     setSelected(null);
+    setPeek(null);
     setDetail(null);
     setFiles([]);
     setLoaded("");
@@ -1596,15 +1925,12 @@ function App() {
 
   // ---- Selection ----
 
-  const select = useCallback(
-    (row: number, keepPicked = false) => {
-      if (!keepPicked) setPicked([]);
-      setSelected(row);
-      const commit = store.current.rows[row];
-      if (!repo || !commit) return;
+  const loadDetail = useCallback(
+    (oid: string) => {
+      if (!repo) return;
       const seq = ++detailSeq.current;
       setDetailLoading(true);
-      Promise.all([commitDetail(repo.id, commit.oid), commitFiles(repo.id, commit.oid)]).then(
+      Promise.all([commitDetail(repo.id, oid), commitFiles(repo.id, oid)]).then(
         ([d, f]) => {
           if (seq !== detailSeq.current) return; // a newer selection superseded this one
           setDetail(d);
@@ -1623,6 +1949,28 @@ function App() {
     },
     [repo],
   );
+
+  const select = useCallback(
+    (row: number, keepPicked = false) => {
+      if (!keepPicked) setPicked([]);
+      setPeek(null);
+      setSelected(row);
+      const commit = store.current.rows[row];
+      if (commit) loadDetail(commit.oid);
+    },
+    [loadDetail],
+  );
+
+  const openStash = (entry: StashEntry) => {
+    setPicked([]);
+    setSelected(null);
+    setPeek(entry.oid);
+    loadDetail(entry.oid);
+  };
+  // A stash that was popped or dropped has nothing left to show.
+  useEffect(() => {
+    if (peek && !stashes.some((x) => x.oid === peek)) setPeek(null);
+  }, [peek, stashes]);
 
   /** Ctrl+click toggles a commit in the multi-selection; Shift+click takes the range from the selected one. */
   const pickRow = useCallback(
@@ -1685,6 +2033,7 @@ function App() {
   };
 
   const selectWip = useCallback(() => {
+    setPeek(null);
     setSelected("wip");
     setPicked([]);
   }, []);
@@ -1965,7 +2314,7 @@ function App() {
     window.setTimeout(() => document.querySelector<HTMLElement>(".graph-scroller")?.focus({ preventScroll: true }), 0);
   };
 
-  const overlayOpen = paletteOpen || shortcutsOpen || settingsOpen || !!profileForm || !!signInTo || newBranchOpen || !!confirm || !!menu;
+  const overlayOpen = paletteOpen || shortcutsOpen || settingsOpen || !!profileForm || !!signInTo || newBranchOpen || !!confirm || !!menu || !!pop.node;
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyHandler.current = (e) => {
     // The shortcut recorder in Settings is listening for the keys it is about to bind.
@@ -2412,6 +2761,11 @@ function App() {
                   stashes={stashes}
                   hidden={new Set(filter.hidden)}
                   solo={new Set(filter.solo)}
+                  onShowRefs={showRefsInGraph}
+                  remotes={remotes}
+                  onAddRemote={() => setRemotesOpen(true)}
+                  onRemoteMenu={onRemoteMenu}
+                  onCreatePr={status?.branch ? () => setPrBranch(status.branch) : undefined}
                   hosting={hosting}
                   pulls={pulls}
                   issues={issues}
@@ -2419,7 +2773,10 @@ function App() {
                   hostingError={hostingError}
                   onPrMenu={onPrMenu}
                   onFork={() => setForkOpen(true)}
-                  onOpenIssue={(i) => repo && void openInBrowser(repo.id, i.url).catch((e) => report("Could not open the page", e))}
+                  onOpenIssue={openIssue}
+                  onIssueMenu={onIssueMenu}
+                  onOpenStash={openStash}
+                  activeStash={peek}
                   onStashMenu={onStashMenu}
                   extras={
                     <ExtrasSections
@@ -2435,33 +2792,20 @@ function App() {
                       onOpen={(p) => void openNested(p)}
                       onAddSubmodule={() => setAddSubmoduleOpen(true)}
                       onFlowStart={(k) => void openFlowStart(k)}
-                      onFlowFinish={(kind, name) => setFlowDialog({ type: "finish", kind, name })}
-                      onUpdateSubmodules={(p) =>
-                        void act("Updating submodules…", "all", (id) => updateSubmodules(id, p), {
-                          done: "Submodules updated",
-                          fail: "Could not update the submodules",
-                        })
-                      }
-                      onRemoveWorktree={(w) =>
-                        setConfirm([
-                          {
-                            id: "remove-worktree",
-                            title: `Remove the worktree for ${w.branch ?? w.path}`,
-                            description: `Deletes the folder ${w.path}. Commits stay in the repository.`,
-                            warning: "Uncommitted changes in that folder are lost.",
-                            confirmLabel: "Remove",
-                            danger: true,
-                            run: {
-                              type: "ui",
-                              run: () =>
-                                void act("Removing worktree…", "all", (id) => removeWorktree(id, w.path), {
-                                  done: "Worktree removed",
-                                  fail: "Could not remove the worktree",
-                                }),
-                            },
-                          },
-                        ])
-                      }
+                      onUpdateSubmodules={updateModules}
+                      onSubmoduleMenu={onSubmoduleMenu}
+                      onNewWorktree={askNewWorktree}
+                      onWorktreeMenu={onWorktreeMenu}
+                      onFlowMenu={onFlowMenu}
+                      onJump={jumpTo}
+                      onJumpToBranch={(name) => {
+                        const r = refs.find((x) => x.kind === "branch" && x.name === name);
+                        if (r) jumpTo(r.target);
+                      }}
+                      onCheckoutBranch={(name) => {
+                        const r = refs.find((x) => x.kind === "branch" && x.name === name);
+                        if (r && !busy) void checkout(r);
+                      }}
                       onTrackLfs={(pattern) =>
                         void act("Updating LFS…", "all", (id) => lfsTrack(id, pattern), {
                           done: `Tracking ${pattern} with LFS`,
@@ -2532,12 +2876,15 @@ function App() {
                   if (r && r.kind !== "tag" && !r.is_head && !busy) void checkout(r);
                 }}
                 onMenu={onMenu}
+                messageOf={async (oid) => (await commitDetail(repo.id, oid)).message.trim()}
                 labelFor={labelFor}
                 wip={wip}
                 headRow={headRow}
                 headBranch={status?.branch ?? null}
                 refKinds={refKinds}
                 refsW={refsW}
+                graphW={graphW}
+                onResizeGraph={setGraphW}
                 dateStyle={dateStyle}
                 showRefs={showRefs}
                 showAuthor={showAuthor}
@@ -2559,6 +2906,7 @@ function App() {
                     target={diff}
                     version={diffVersion}
                     onClose={closeDiff}
+                    onEdit={(path) => showFile("editor", path)}
                     onPatch={applyPatch}
                     onHistory={(p, v) => {
                       setHistoryView(v);
@@ -2585,6 +2933,7 @@ function App() {
                     target={diff}
                     version={diffVersion}
                     onClose={closeDiff}
+                    onEdit={(path) => showFile("editor", path)}
                     onPatch={applyPatch}
                     onHistory={(p, v) => {
                       setHistoryView(v);
@@ -2611,7 +2960,7 @@ function App() {
             <div className="tab-panel">
               {selected !== "wip" ? (
                 <DetailPanel
-                  detail={selected === null ? null : detail}
+                  detail={selected === null && !peek ? null : detail}
                   files={files}
                   loading={detailLoading}
                   error={detailError}
@@ -2624,6 +2973,10 @@ function App() {
                   }}
                   signature={signature}
                   onExportPatch={(oid) => void doExportPatch({ source: "commit", oid })}
+                  onFileMenu={onCommitFileMenu}
+                  onDirMenu={(dir, x, y) => pop.open(x, y, [{ label: "Show in folder", icon: FolderOpen, run: () => showFile("folder", dir) }, "-", ...copyPaths([dir])])}
+                  wipFiles={wip?.files ?? 0}
+                  onViewWip={selectWip}
                 />
               ) : (
                 <ChangesPanel
@@ -2641,10 +2994,10 @@ function App() {
                   activeDiff={diff}
                   identity={identity}
                   onOpenDiff={setDiff}
-                  onStage={(paths) => void act("Staging…", "status", (id) => stagePaths(id, paths), { fail: "Could not stage", files: true })}
-                  onUnstage={(paths) =>
-                    void act("Unstaging…", "status", (id) => unstagePaths(id, paths), { fail: "Could not unstage", files: true })
-                  }
+                  onStage={stageFiles}
+                  onUnstage={unstageFiles}
+                  onFileMenu={onFileMenu}
+                  onDirMenu={onDirMenu}
                   skipHooksDefault={skipHooksDefault}
                   onCommit={async (message, amend, noVerify) => {
                     const ok = await act(amend ? "Amending…" : "Committing…", "all", (id) => createCommit(id, message, amend, noVerify), {
@@ -2694,6 +3047,7 @@ function App() {
         onShortcuts={() => setShortcutsOpen(true)}
       />
 
+      {pop.node}
       {menu && (
         <Menu
           x={menu.x}
@@ -2926,6 +3280,7 @@ function App() {
       )}
       {remotesOpen && (
         <RemotesDialog
+          editing={typeof remotesOpen === "string" ? remotesOpen : undefined}
           remotes={remotes}
           onClose={() => setRemotesOpen(false)}
           onAction={(action, done) => doAction("Updating remotes…", action, { done, fail: "Remote change failed" })}

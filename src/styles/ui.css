@@ -358,11 +358,21 @@
   max-width: 320px;
   padding: 5px 9px;
   border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  border: 1px solid var(--border-strong);
+  background: var(--tip-bg);
+  /* The rich ones use the theme's text colours: restated for the dark ground. */
+  --text: var(--tip-text);
+  --text-dim: #b9c0cd;
+  --text-faint: #9aa2b1;
+  --border: #2c313c;
+  --border-strong: #3d4453;
+  --surface-2: #1b1e26;
+  --surface-3: #262a34;
+  border: 1px solid var(--border);
   box-shadow: var(--shadow-pop);
   color: var(--text);
   font-size: 12px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   pointer-events: none;
   transform: translateX(-50%);
   animation: fade-in var(--dur) var(--ease);
@@ -659,4 +669,10 @@
 
 .caret {
   flex: none;
+}
+
+/* Fields answer the pointer too: the border brightens until they have the focus. */
+.input:hover:not(:disabled, :focus),
+.select:hover:not(:disabled, :focus) {
+  border-color: var(--text-faint);
 }

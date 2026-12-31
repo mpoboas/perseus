@@ -7,7 +7,7 @@ TypeScript on the front end. The rules that keep it safe and fast are short.
 
 - Rust (stable, MSVC on Windows), Node 22 and pnpm (`corepack enable`), and `git` on `PATH`.
 - `pnpm install`, then `pnpm tauri dev`.
-- Tests: `cargo test --workspace` and `pnpm test`. Lints: `cargo fmt --all`,
+- Tests: `cargo test --workspace` and `pnpm test`. End-to-end tests (`pnpm e2e`) need Windows and run in CI. Lints: `cargo fmt --all`,
   `cargo clippy --workspace --all-targets -- -D warnings`, `pnpm build`.
 
 ## Rules for changes
@@ -20,10 +20,12 @@ TypeScript on the front end. The rules that keep it safe and fast are short.
    when they disagree.
 4. Back-end behaviour gets tests that run real `git` in temporary repositories, including hostile
    input. Pure front-end logic gets Vitest tests.
-5. Check UI changes in a release build (`pnpm tauri build --no-bundle`): the production
+5. A change people can see gets a line under `## Unreleased` in `CHANGELOG.md`, and the docs that describe it are
+   updated in the same change.
+6. Check UI changes in a release build (`pnpm tauri build --no-bundle`): the production
    Content-Security-Policy is stricter than the development one.
-6. Commit messages are a single subject line.
-7. New user-visible text goes through the catalogue (`src/i18n/`, see `docs/localisation.md`), and new
+7. Commit messages are a single subject line.
+8. New user-visible text goes through the catalogue (`src/i18n/`, see `docs/localisation.md`), and new
    keyboard shortcuts through the registry in `src/lib/shortcuts.ts`, so they can be translated and rebound.
 
 See `docs/roadmap.md` for what is planned and `docs/security.md` and `docs/threat-model.md` for the security rules.

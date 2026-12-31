@@ -1,100 +1,90 @@
-# Perseus roadmap: everything still to build
+# Perseus roadmap
 
-Phases 0-5 are done (scaffold, graph streaming, graph and lanes, diffs and write operations,
-profiles and OAuth, drag-and-drop and hardening). This document plans **everything else**, in
-building phases, derived from three sources: the original plan's unfinished items, the
-[GitKraken gap analysis](gitkraken-comparison.md), and the known limitations found while
-testing. Sizes are rough focused-work estimates for one developer: **S** 1-2 days,
-**M** 3-5 days, **L** 1-2 weeks, **XL** 2+ weeks.
+What is built, what is missing and in which order it makes sense to build it. Sizes are rough estimates of focused work
+for one developer: **S** 1-2 days, **M** 3-5 days, **L** 1-2 weeks, **XL** 2+ weeks. The row-by-row view is in the
+[GitKraken comparison](gitkraken-comparison.md), and each release is described in the [changelog](../CHANGELOG.md).
 
-## Status (re-checked 2026-11-02 against [gitkraken-comparison.md](gitkraken-comparison.md))
+## Status (2026-12-31)
 
-Phases 0-14 are built and tested, apart from the items under "Still missing" below; Phase 15 is
-built as far as it can be without the owner. The comparison counts 76 of its 112 rows as done,
-15 partial and 21 missing. Decisions taken by default while the owner was away are listed so they
-can be revisited.
+The current version is **0.4.0**. Releases are on [GitHub](https://github.com/mpoboas/perseus/releases), with installers
+for Windows, macOS and Linux that update themselves.
 
-| Phase | State | Notes |
+| Phase | State | Still open |
 |---|---|---|
-| 6 UI/UX | Done | See "Delivered" under Phase 6. Still open: the status bar does not show a paused merge/rebase |
-| 7 Foundations | Done | `PERSEUS_DATA_DIR`, watcher, commit-graph auto-write, perf numbers in `docs/performance.md` (500,000 commits ready in 5.5 s, 131 fps), Playwright E2E over WebView2 (`pnpm e2e`, 63 tests), CI builds an unsigned NSIS installer and runs the E2E. Open: merging `birth` into `main` and publishing |
-| 8 Everyday Git | Done | Stash, tags (incl. push and remote delete), branch delete/rename, reset, revert, discard, remotes, pull modes, force-with-lease, cancel, **undo/redo** of branch moves, tags, stashes and file edits (not pushes, not untracked files) |
-| 9 Staging and diffs | Done except small items | Hunk and line staging, file history, blame, patch export/apply, **syntax highlighting, word marks, side-by-side and picture diffs**. Not done: edit a file from the diff, expandable context / whole-file view, "load more" past the 4 MiB cap, Worker decoding, conventional-commit helper |
-| 10 Navigation | Done | Tabs (**names of your own, favorites, a set per profile**), search, clone/init, hide/solo, recents, **deep links** (`perseus-app://`), **scrolling past a few hundred thousand rows**. Not done: reorderable columns, graph filter by author |
-| 11 Conflicts and history editing | Done except the editor's depth | Conflict resolver, interactive rebase, conflict preview (toolbar button, which now also merges into main), **cherry-pick of several commits**. Not done: per-line picks with a live output pane, external merge tools, "squash selected commits" shortcut, revert ranges |
-| 12 Hosting | GitHub and GitLab | Pull/merge requests, issues, CI state. Not done: in-app review, PR filters/saved views, Bitbucket, Azure DevOps, Jira/Trello, and live testing against real accounts (unit tests only; OAuth sign-in for GitHub and GitLab was verified live) |
-| 13 Identity and signing | Done except GPG | Askpass prompts for git and ssh, SSH signing + verification badges, key generation, profile rules and pinning, skip hooks. Not done: GPG, uploading a generated public key to GitHub/GitLab |
-| 14 Workflow extras | Partly | Submodules (incl. add), worktrees, Git LFS (detect/track), large-file warning, preferences, activity log, **Gitflow** (no support branches or bugfix kind), **auto-fetch**, command palette, **repository maintenance** (gc, integrity check, commit graph), **forking** on GitHub and GitLab. **Deferred on purpose:** integrated terminal, AI helpers. **Customizable shortcuts**, **zoom** and a second palette are done. Not done: workspaces, LFS locks, worktree graph indicator |
-| 15 Release engineering | Partly | README, user guide, threat model, local error log, per-OS bundle matrix in CI. **Owner-only (not done):** code-signing certificates, notarization, updater signing key and update hosting, first public release, macOS/Linux hands-on verification, formal accessibility audit with real assistive technology. Done since: contrast audit and fixes, screen-reader list for the graph, shortcut customization, zoom, localisation groundwork with Portuguese (`docs/accessibility.md`, `docs/localisation.md`) |
+| 6 UI/UX | Done, then redone in 0.3.0 with GitKraken's layout | The status bar does not show a paused merge or rebase (the changes panel does) |
+| 7 Foundations | Done | A repository is still read again in full after each operation |
+| 8 Everyday Git | Done | |
+| 9 Staging and diffs | Done except small items | Editing a file in the diff, more context around a change, files past the 4 MiB cap |
+| 10 Navigation | Done | Reordering columns |
+| 11 Conflicts and history editing | Done except the editor's depth | Per-line picks with a live result, external merge tools, squashing selected commits, reverting a range |
+| 12 Hosting | GitHub and GitLab | In-app review, filters, Bitbucket, Azure DevOps, Jira and Trello |
+| 13 Identity and signing | Done | Uploading a generated SSH key to the host |
+| 14 Workflow extras | Mostly | Workspaces, LFS locks, worktrees in the graph; the terminal and AI helpers need a decision |
+| 15 Release engineering | Published, unsigned | Code signing, notarization, Linux by hand, a screen-reader pass, the rest of the translation |
 
-Defaults chosen without the owner (revisable): **MIT license** (now in `LICENSE`); **Windows first**;
-**no telemetry**; no integrated terminal and no AI helpers in scope; signing, notarization, updater
-keys and publication are left for the owner. Nothing was pushed or published: the `birth` branch is
-local.
+## What is next
 
-## Still missing
+**1. Small, used every day** (S each)
 
-Everything below is absent or partial today, merged from the phases above and the comparison's
-matrix. Tiers follow the comparison's build order; the size is a rough estimate.
+- Restore a file as it was in any commit.
+- Revert one hunk of an old commit.
+- Word wrap and "ignore whitespace" in the diff.
+- Remove a worktree and delete its branch in one step; show which worktrees have changes.
+- Fast-forward the local branch when checking out its remote one.
+- Say so when auto-fetch fails. Today it stops without a word until the repository is opened again.
+- Squash selected commits and revert a range, straight from the graph.
 
-**Tier 2: the features people pay GitKraken for**
+**2. Larger, still local** (M each)
 
-| # | Item | Size | Where it comes from |
-|---|---|---|---|
-| 1 | In-app **pull request review** (comments, reviewers, check details), PR filters and saved views | L | Phase 12; comparison rows "Pull requests", "PR filter syntax" |
-| 2 | **Bitbucket** and **Azure DevOps** (sign-in with a token, pull requests, issues); Jira/Trello issues; Bitbucket Data Center | L | Phase 12; hosting and identity rows |
-| 3 | **Workspaces**: group repositories, fetch and see status of all | L | Phase 14; "Workspaces" row (tabs only today) |
-| 4 | **Per-line conflict picks** with a live output pane; open conflicts in an **external merge tool** | L | Phase 11; "Built-in merge tool" and "external tools" rows |
-| 5 | **GPG signing** (binary detection, pinentry) | M | Phase 13; "commit signing" row |
+- Compare any two commits or branches, or the working tree with either.
+- Combined diff of several selected commits.
+- Stash only some hunks (whole files already work).
+- One uncommitted-changes row per worktree in the graph.
+- Reorder the graph's columns by dragging their headers.
+- Pin a branch to the left of the graph, and a filter for "current branch and its target".
+- Conflict detection that uses the pull request's target branch.
 
-**Tier 3: polish and reach**
+**3. Big** (L each)
 
-| # | Item | Size |
-|---|---|---|
-| 6 | ~~Customizable shortcuts, UI zoom, a second theme pair~~ **Done** | M |
-| 7 | Accessibility: **done** are the contrast audit and fixes, the graph as a list for screen readers, the menu key and high-contrast support; **open** is a pass with VoiceOver / NVDA. Localisation: the catalogue, a language setting and Portuguese for the first screens are in; most dialogs are still English | L |
-| 8 | Integrated terminal (largest attack-surface addition; needs owner decision #9) | L |
-| 9 | Optional AI helpers with a bring-your-own key (needs owner decision #4) | L |
+| Item | Why |
+|---|---|
+| **Conflict editor**: pick single lines, see the result as you go, open an external merge tool | The largest gap that depends on nobody else |
+| **Pull request review** in the app: comments, reviewers, check details, filters | Needs testing against real accounts |
+| **Workspaces**: group repositories, fetch them all and see their state | |
+| **Bitbucket** and **Azure DevOps**, then Jira and Trello issues | Bitbucket has no sign-in without a secret, so a token |
 
-**Small gaps inside rows that are marked ✅ or 🟡**
+**4. Reach**
 
-- Diffs: edit and save a file from the diff; expandable context and a whole-file view; "load more"
-  past the 4 MiB cap and decoding in a Worker (both from the original Phase 9 plan); highlighting for
-  languages beyond the built-in list.
-- Graph: reorderable and toggleable columns; filtering the graph itself by author; highlighting a
-  branch's commits on hover; real ghost branches (today a guess from the row above).
-- Commits: a conventional-commit helper; a "squash selected commits" shortcut and revert of a range
-  (neither exists in the code).
-- Git features: Gitflow support branches and the bugfix kind; LFS locks; a worktree indicator in the
-  graph; undoing a push (deliberately not done).
-- Hosting: uploading a generated SSH public key to GitHub/GitLab (planned in Phase 13, not found in
-  the code); a GitHub Actions workflow browser; conflict warnings about other people's branches.
-- Shell: the status bar does not show a paused merge/rebase (the working-tree banner does).
-- Not checked in this pass: conflict badges on the graph while an operation is paused.
+- Translation: the sidebar, the changes panel, the diff and most dialogs are still English
+  ([localisation](localisation.md)).
+- A pass with VoiceOver and NVDA ([accessibility](accessibility.md)).
+- Code signing and notarization, which cost money ([releasing](releasing.md)).
 
-**Verification debt (built, but not proven where it matters)**
+**Smaller gaps**
 
-- Pull requests, issues and CI state against real GitHub and GitLab accounts (unit tests only).
-- Everything from the latest round (multi-pick, submodule add, Gitflow, the merge button, the 320,000-row
-  scroll) ran on fixture repositories, not on a real project of yours.
-- Forking, listing your repositories, creating and publishing against the real GitHub and GitLab (a fake host on
-  this machine drives the whole flow end to end, and mock hosts cover the requests and answers).
-- Registering `perseus-app://` (the Settings button writes to the user's registry, and the installer's
-  registration needs an installer to be built and run): the link handling itself, including a second launch
-  handing a link to the running window, was exercised.
-- macOS and Linux were never run; they only compile and bundle in CI.
+- Diffs: editing a file in place, expanding context, a whole-file view, "load more" past the 4 MiB cap, languages
+  beyond the built-in list.
+- Graph: ghost branches are a guess from the row above.
+- Commits: a conventional-commit helper.
+- Git features: Gitflow support branches and the bugfix kind; LFS locks.
+- Hosting: a browser for GitHub Actions workflows; warnings about conflicts with other people's branches.
+- Later, if asked for: stacked branches, Markdown preview, file encodings other than UTF-8.
 
-**Owner-only**
+**Built, but not proven where it matters**
 
-- Merge `birth` into `main` and push. The toolbar's conflict button now does the local merge. Pushing
-  needs a fresh GitHub sign-in because the app asks for the `workflow` permission.
-- Code-signing certificates, notarization, updater key and hosting, the first public release
-  (`docs/releasing.md`), decisions #2-#10 in the table at the end.
+- Pull requests, issues, CI state, forking and creating repositories are tested against fake hosts, not against
+  real GitHub and GitLab accounts. Signing in was checked against both.
+- GPG signing has unit tests for the settings it gives git, but no test signs with a real key.
+- Registering `perseus-app://` through the Windows installer.
+- Linux: it compiles, passes the tests and bundles in CI, and nobody has run it.
+- The end-to-end tests drive the Windows build only; on macOS the interface is checked by hand.
 
-**Probably not worth chasing:** Launchpad, cloud workspaces, team view, Insights, Boards,
-Kepler/agent orchestration, Cloud Patches: they depend on a vendor account and cloud backend.
+**Probably not worth chasing:** Launchpad, cloud workspaces, team view, Insights, Boards, Kepler and agent
+orchestration, Cloud Patches. They depend on a vendor account and a cloud.
 
 ## Milestones
+
+Alpha and beta are reached. What separates 0.4.0 from 1.0 is signing, Linux and the accessibility pass.
 
 | Milestone | After | What it means |
 |---|---|---|
@@ -110,6 +100,9 @@ Kepler/agent orchestration, Cloud Patches: they depend on a vendor account and c
                                           13 Identity, signing, credential UX (can start after 8)
                                           14 Workflow extras ────────────────▶ 15 Release engineering ──▶ 1.0
 ```
+
+The rest of this document is the original plan, phase by phase. It is kept for the reasoning behind each part; the state of
+things is in the tables above.
 
 Phase 6 comes first because it is where progress is *visible*, and every later feature then lands
 in a polished shell instead of being retrofitted. It pulls forward a few small items that
@@ -190,7 +183,7 @@ detail with tree/flat files, checkbox staging, diff gutters, command palette, to
 dialogs. Checked in the running dev app (dark and light) and in a release build, where the only
 console messages are the two known isolation-iframe CSP entries (see `docs/security.md`).
 
-**Not yet done.**
+**Not done at the time.** The table above has today's state.
 - The status bar does not show an in-progress merge/rebase; the working-tree banner does.
 - Keyboard-only use of every flow and contrast ratios were not audited formally; focus rings,
   roles and labels are in place, but a real accessibility pass belongs with Phase 15.
@@ -384,25 +377,25 @@ webview's reach of secrets (answers go straight to the child process).
 
 ---
 
-## Decisions needed from the owner
+## Decisions
 
-| # | Decision | Needed by | Notes |
-|---|---|---|---|
-| 1 | **Project license** (MIT / Apache-2.0 / GPL / AGPL …) | Phase 7 | MIT was chosen by default (`LICENSE`); confirm or change before publishing |
-| 2 | **Name, app identifier and branding** | Phase 15 (ideally earlier) | Bundle id `dev.perseus.app` is a placeholder; check trademark/domain |
-| 3 | **Platforms at launch**: Windows only first, or all three | Phase 7 | Drives CI cost and verification work |
-| 4 | **AI features**: in scope? BYO-key only? local models? | Phase 14 | Privacy stance is a selling point; AI changes the story |
-| 5 | **Which hosts matter**: Bitbucket / Azure DevOps priority | Phase 12 | Bitbucket Cloud has no good OAuth path (API token only) |
-| 6 | **Code-signing budget** (Windows certificate / Trusted Signing, Apple Developer account) | Phase 15 | Unsigned builds trigger SmartScreen/Gatekeeper warnings |
-| 7 | **Telemetry stance**: none, or opt-in crash reports | Phase 15 | Default in this plan: none |
-| 8 | **Release/hosting model**: GitHub Releases + updater, or elsewhere | Phase 15 | |
-| 9 | **Terminal in the app**: yes / no | Phase 14 | Largest attack-surface addition in the plan |
-| 10 | **Repository publication**: where, when, and public vs private first | Phase 7 | The `birth` branch is local only today |
+Taken: MIT license; all three platforms, with Windows and macOS first; GitHub Releases with the built-in updater; a public
+repository; no telemetry.
+
+Open, for the owner:
+
+| Decision | Notes |
+|---|---|
+| **Code-signing budget** (Windows certificate or Trusted Signing, Apple Developer account) | Unsigned builds trigger SmartScreen and Gatekeeper |
+| **Terminal inside the app**: yes or no | The largest attack surface in the plan. Today *Terminal* opens your own |
+| **AI helpers**: in scope? own key only? local models? | Privacy is a selling point; AI changes the story |
+| **Bitbucket or Azure DevOps first** | Bitbucket Cloud needs a pasted token |
+| **Name and identifier** | `dev.perseus.app` was meant as a placeholder; trademark and domain were not checked. Changing the identifier now moves everyone's data folder |
 
 ## Known limitations being tracked
 
 Resolved since the first version of this list: passphrase-protected SSH keys and unknown hosts (the
-in-app askpass prompts), the credential helper next to the app (bundled as a sidecar), the unmeasured
+in-app askpass prompts), the credential helper next to the app (bundled as a sidecar), macOS keychain prompts after every update, the unmeasured
 60 FPS goal (131-152 fps up to 500,000 commits), and the single global profile (per-repository
 assignment by URL pattern or pin).
 
@@ -412,5 +405,5 @@ assignment by URL pattern or pin).
 - Past about 285,000 rows the stretched scroll bar cannot address every row by scrolling alone; the
   keyboard, search and jump-to-commit still reach all of them (`docs/performance.md`).
 - Undo cannot bring back untracked files, nor a stash's untracked files that changed since.
-- Only Windows has been exercised; macOS and Linux build in CI but are untested (Phases 7 and 15).
+- Linux builds in CI but is untested (Phase 15).
 - Bitbucket and Azure DevOps have no sign-in flow (Phase 12).

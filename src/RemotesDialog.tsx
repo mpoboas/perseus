@@ -4,6 +4,8 @@ import type { GitAction, RemoteInfo } from "./ipc";
 import { Badge, Button, Dialog, IconButton } from "./ui";
 
 interface Props {
+  /** A remote to start editing straight away. */
+  editing?: string;
   remotes: RemoteInfo[];
   /** Runs one action and resolves true when it succeeded (the list refreshes behind it). */
   onAction: (action: GitAction, done: string) => Promise<boolean>;
@@ -12,8 +14,11 @@ interface Props {
 
 type Edit = { name: string; newName: string; url: string } | null;
 
-export function RemotesDialog({ remotes, onAction, onClose }: Props) {
-  const [edit, setEdit] = useState<Edit>(null);
+export function RemotesDialog({ editing, remotes, onAction, onClose }: Props) {
+  const [edit, setEdit] = useState<Edit>(() => {
+    const r = remotes.find((x) => x.name === editing);
+    return r ? { name: r.name, newName: r.name, url: r.fetch_url } : null;
+  });
   const [adding, setAdding] = useState({ name: "", url: "" });
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
 

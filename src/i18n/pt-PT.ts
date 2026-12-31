@@ -308,6 +308,8 @@ export const ptPT: Partial<Record<keyof typeof en, string>> = {
   "newtab.open": "Abrir",
   "newtab.clone": "Clonar",
   "newtab.create": "Criar",
+  "repos.openOne": "Abrir",
+  "repos.copyPath": "Copiar caminho",
   "repos.title": "Gestão de repositórios",
   "repos.browse": "Procurar",
   "repos.clone": "Clonar",

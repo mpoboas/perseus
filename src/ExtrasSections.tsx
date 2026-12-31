@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
-import { Check, ChevronDown, ChevronRight, FileStack, FolderGit2, TreePine, GitMerge, Package, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, FileStack, FolderGit2, TreePine, GitMerge, Package, Plus, RefreshCw } from "lucide-react";
 import { type FlowKind, type FlowStatus, type LfsStatus, type Submodule, type Worktree, flowStatus, lfsStatus, lfsTrack, listSubmodules, listWorktrees } from "./ipc";
-import { usePref } from "./lib/prefs";
-import { repoKey } from "./settings/keys";
+import { SideHead, SideItem, useSections } from "./SideParts";
 import { IconButton } from "./ui";
 
 interface Props {
@@ -21,8 +20,14 @@ interface Props {
   onUpdateSubmodules: (path: string | null) => void;
   onAddSubmodule: () => void;
   onFlowStart: (kind: FlowKind) => void;
-  onFlowFinish: (kind: FlowKind, name: string) => void;
-  onRemoveWorktree: (w: Worktree) => void;
+  onNewWorktree: () => void;
+  onWorktreeMenu: (w: Worktree, x: number, y: number) => void;
+  onSubmoduleMenu: (s: Submodule, x: number, y: number) => void;
+  onFlowMenu: (kind: FlowKind, name: string, x: number, y: number) => void;
+  /** Goes to the branch of a flow item, or the commit a worktree has checked out. */
+  onJumpToBranch: (branch: string) => void;
+  onJump: (oid: string) => void;
+  onCheckoutBranch: (branch: string) => void;
   onTrackLfs: (pattern: string) => void;
 }
 
@@ -37,13 +42,13 @@ const STATE_HINT: Record<Submodule["state"], string> = {
 /** The section a rail button asked for; scrolled into view once the full sidebar has rendered it. */
 let pendingReveal: string | null = null;
 
-export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, version, busy, onOpen, onUpdateSubmodules, onAddSubmodule, onFlowStart, onFlowFinish, onRemoveWorktree, onTrackLfs }: Props) {
+export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, version, busy, onOpen, onUpdateSubmodules, onAddSubmodule, onFlowStart, onNewWorktree, onWorktreeMenu, onSubmoduleMenu, onFlowMenu, onJumpToBranch, onJump, onCheckoutBranch, onTrackLfs }: Props) {
   const [submodules, setSubmodules] = useState<Submodule[]>([]);
   const [worktrees, setWorktrees] = useState<Worktree[]>([]);
   const [lfs, setLfs] = useState<LfsStatus | null>(null);
   const [flow, setFlow] = useState<FlowStatus | null>(null);
   const [pattern, setPattern] = useState("");
-  const [open, setOpen] = usePref<Record<string, boolean>>(repoKey(repoPath, "sidebarOpen"), {});
+  const sections = useSections(repoPath);
 
   useEffect(() => {
     let live = true;
@@ -59,15 +64,7 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
     };
   }, [repoId, version]);
 
-  const toggle = useCallback((id: string) => setOpen((o) => ({ ...o, [id]: !o[id] })), [setOpen]);
-  const head = (id: string, icon: React.ReactNode, title: string, count: number) => (
-    <button className="side-head" aria-expanded={!!open[id]} onClick={() => toggle(id)}>
-      {open[id] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-      {icon}
-      <span>{title}</span>
-      <span className="side-count">{count}</span>
-    </button>
-  );
+  const sectionClass = (id: string) => (sections.isOpen(id) ? "side-section open" : "side-section");
 
   const flowGroups: { kind: FlowKind; title: string; names: string[] }[] = flow?.initialized
     ? [
@@ -90,13 +87,13 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
     const items = [
       { id: "submodules", title: "Submodules", icon: Package, n: submodules.length, show: submodules.length > 0 },
       { id: "flow", title: "Gitflow", icon: GitMerge, n: flowGroups.reduce((t, g) => t + g.names.length, 0), show: !!flow?.initialized },
-      { id: "worktrees", title: "Worktrees", icon: TreePine, n: worktrees.length, show: worktrees.length > 1 },
+      { id: "worktrees", title: "Worktrees", icon: TreePine, n: worktrees.length, show: worktrees.length > 0 },
       { id: "lfs", title: "Git LFS", icon: FileStack, n: lfs?.patterns.length ?? 0, show: showLfs },
     ];
     return (
       <>
         {items
-          .filter((i) => i.show)
+          .filter((i) => i.show && sections.shows(i.id))
           .map(({ id, title, icon: Icon, n }) => (
             <button
               key={id}
@@ -104,7 +101,7 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
               aria-label={`${title}, ${n}`}
               title={`${title} (${n})`}
               onClick={() => {
-                setOpen((o) => ({ ...o, [id]: true }));
+                sections.open(id);
                 pendingReveal = id;
                 onLeaveRail?.();
               }}
@@ -119,24 +116,25 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
 
   return (
     <>
-      {submodules.length > 0 && (
-        <section id="side-sec-submodules" className="side-section">
-          {head("submodules", <Package size={16} />, "Submodules", submodules.length)}
-          {open.submodules && (
+      {submodules.length > 0 && sections.shows("submodules") && (
+        <section id="side-sec-submodules" className={sectionClass("submodules")}>
+          <SideHead sections={sections} id="submodules" title="Submodules" icon={Package} count={submodules.length} add={{ label: "Add a submodule", run: onAddSubmodule, disabled: busy }} />
+          {sections.isOpen("submodules") && (
             <ul>
               {submodules.map((s) => (
                 <li key={s.path}>
+                  <SideItem menu={{ label: "Submodule actions", open: (x, y) => onSubmoduleMenu(s, x, y) }}>
                   <button
                     className="side-row"
                     style={{ paddingLeft: 28 }}
-                    title={`${s.path} — ${STATE_HINT[s.state] || "up to date"}. Double-click to open.`}
-                    disabled={s.state === "uninitialized"}
-                    onDoubleClick={() => onOpen(s.path)}
+                    title={`${s.path}: ${STATE_HINT[s.state] || "up to date"}`}
+                    onDoubleClick={() => (s.state === "uninitialized" ? onUpdateSubmodules(s.path) : onOpen(s.path))}
                   >
                     <FolderGit2 size={13} className="side-icon" />
                     <span className="side-label">{s.path}</span>
                     {s.state !== "clean" && <span className={`side-state state-${s.state}`}>{s.state === "uninitialized" ? "not downloaded" : s.state}</span>}
                   </button>
+                  </SideItem>
                 </li>
               ))}
               <li className="side-note">
@@ -144,19 +142,14 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
                   <RefreshCw size={12} /> Update all submodules
                 </button>
               </li>
-              <li className="side-note">
-                <button className="link-btn" disabled={busy} onClick={onAddSubmodule}>
-                  <Package size={12} /> Add a submodule…
-                </button>
-              </li>
             </ul>
           )}
         </section>
       )}
-      {flow?.initialized && (
-        <section id="side-sec-flow" className="side-section">
-          {head("flow", <GitMerge size={16} />, "Gitflow", flow.features.length + flow.releases.length + flow.hotfixes.length)}
-          {open.flow && (
+      {flow?.initialized && sections.shows("flow") && (
+        <section id="side-sec-flow" className={sectionClass("flow")}>
+          <SideHead sections={sections} id="flow" title="Gitflow" icon={GitMerge} count={flow.features.length + flow.releases.length + flow.hotfixes.length} />
+          {sections.isOpen("flow") && (
             <ul>
               {flowGroups.map((g) => (
                 <li key={g.kind} className="flow-group">
@@ -167,13 +160,19 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
                   {g.names.map((n) => {
                     const here = flow.current?.kind === g.kind && flow.current.name === n;
                     return (
-                      <div key={n} className="side-row-wrap">
-                        <span className="side-row flow-name" style={{ paddingLeft: 28 }} title={here ? "Checked out" : undefined}>
-                          {here ? <Check size={13} className="side-icon" /> : <GitMerge size={13} className="side-icon" />}
+                      <SideItem key={n} className={here ? "head" : undefined} menu={{ label: `Actions for ${g.kind} ${n}`, open: (x, y) => onFlowMenu(g.kind, n, x, y) }}>
+                        {here && <Check size={12} strokeWidth={3} className="side-check" aria-label="Checked out" />}
+                        <button
+                          className={here ? "side-row head" : "side-row"}
+                          style={{ paddingLeft: 28 }}
+                          title={flow.config[g.kind] + n}
+                          onClick={() => onJumpToBranch(flow.config[g.kind] + n)}
+                          onDoubleClick={() => !here && onCheckoutBranch(flow.config[g.kind] + n)}
+                        >
+                          <GitMerge size={13} className="side-icon" />
                           <span className="side-label">{n}</span>
-                        </span>
-                        <IconButton icon={GitMerge} label={`Finish ${g.kind} ${n}`} size="sm" className="row-action" disabled={busy} onClick={() => onFlowFinish(g.kind, n)} />
-                      </div>
+                        </button>
+                      </SideItem>
                     );
                   })}
                   {g.names.length === 0 && <div className="side-note">None</div>}
@@ -183,37 +182,37 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
           )}
         </section>
       )}
-      {worktrees.length > 1 && (
-        <section id="side-sec-worktrees" className="side-section">
-          {head("worktrees", <TreePine size={16} />, "Worktrees", worktrees.length)}
-          {open.worktrees && (
+      {worktrees.length > 0 && sections.shows("worktrees") && (
+        <section id="side-sec-worktrees" className={sectionClass("worktrees")}>
+          <SideHead sections={sections} id="worktrees" title="Worktrees" icon={TreePine} count={worktrees.length} add={{ label: "New worktree", run: onNewWorktree, disabled: busy }} />
+          {sections.isOpen("worktrees") && (
             <ul>
               {worktrees.map((w) => (
-                <li key={w.path} className="side-row-wrap">
-                  <button
-                    className="side-row"
-                    style={{ paddingLeft: 28 }}
-                    title={`${w.path}${w.is_main ? " (this repository)" : " — double-click to open"}`}
-                    disabled={w.is_main}
-                    onDoubleClick={() => onOpen(w.path)}
-                  >
-                    <TreePine size={13} className="side-icon" />
-                    <span className="side-label">{w.branch ?? `detached ${w.head.slice(0, 7)}`}</span>
-                    {w.locked && <span className="side-state">locked</span>}
-                  </button>
-                  {!w.is_main && (
-                    <IconButton icon={Trash2} label={`Remove worktree ${w.branch ?? w.path}`} size="sm" className="row-action" disabled={busy} onClick={() => onRemoveWorktree(w)} />
-                  )}
+                <li key={w.path}>
+                  <SideItem menu={{ label: "Worktree actions", open: (x, y) => onWorktreeMenu(w, x, y) }}>
+                    <button
+                      className="side-row"
+                      style={{ paddingLeft: 28 }}
+                      title={`Working directory: ${w.path}`}
+                      onClick={() => onJump(w.head)}
+                      onDoubleClick={() => !w.is_main && onOpen(w.path)}
+                    >
+                      <TreePine size={13} className="side-icon" />
+                      <span className="side-label">{w.branch ?? `detached ${w.head.slice(0, 7)}`}</span>
+                      {w.is_main && <span className="side-state">main</span>}
+                      {w.locked && <span className="side-state">locked</span>}
+                    </button>
+                  </SideItem>
                 </li>
               ))}
             </ul>
           )}
         </section>
       )}
-      {showLfs && (
-        <section id="side-sec-lfs" className="side-section">
-          {head("lfs", <FileStack size={16} />, "Git LFS", lfs.patterns.length)}
-          {open.lfs && (
+      {showLfs && sections.shows("lfs") && (
+        <section id="side-sec-lfs" className={sectionClass("lfs")}>
+          <SideHead sections={sections} id="lfs" title="Git LFS" icon={FileStack} count={lfs.patterns.length} />
+          {sections.isOpen("lfs") && (
             <ul>
               {lfs.patterns.map((p) => (
                 <li key={p} className="side-note selectable">
@@ -243,6 +242,7 @@ export function ExtrasSections({ repoId, repoPath, rail = false, onLeaveRail, ve
           )}
         </section>
       )}
+      {sections.menu}
     </>
   );
 }

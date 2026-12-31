@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Cloud, Filter, GitCommitVertical, Laptop, Settings2 } from "lucide-react";
+import { Check, Cloud, Filter, GitCommitVertical, Laptop, Settings2, Tag } from "lucide-react";
 import type { CommitStore } from "./commitStore";
 import {
   type Badge,
@@ -12,11 +12,12 @@ import {
 } from "./graphLayout";
 import type { RefInfo } from "./ipc";
 import { absoluteTime, avatarColor, initials, relativeTime } from "./lib/format";
+import { ownLine } from "./lib/branchLine";
 import { describeCommit, describeWip, mirroredRows } from "./lib/graphA11y";
 import { scrollMap } from "./lib/scrollMap";
 import { CHIP_FILL, HEAD_FILL, inkOn, mix, rgba } from "./lib/color";
 import { avatarImage, ownerImage, subscribeAvatars } from "./lib/avatars";
-import { Avatar, EmptyState, Menu, type MenuItem, Skeleton, Splitter } from "./ui";
+import { EmptyState, Menu, type MenuItem, Skeleton, Splitter } from "./ui";
 import { useT } from "./i18n";
 import { usePref } from "./lib/prefs";
 import { KEYS } from "./settings/keys";
@@ -69,6 +70,17 @@ function icon(ctx: CanvasRenderingContext2D, path: Path2D, x: number, y: number,
 }
 
 const TOOLTIP_DELAY_MS = 450;
+/** Resting on a label fades everything outside its branch: after this pause, over this long, and back faster. */
+const FADE_DELAY_MS = 1000;
+const FADE_OUT_MS = 500;
+const FADE_BACK_MS = 200;
+/** How much of the text goes away when it is faded. */
+const FADE_DEPTH = 0.75;
+/** The narrowest each column can be dragged to. */
+const MIN_REFS_W = 90;
+const MIN_GRAPH_W = 60;
+const MIN_AUTHOR_W = 70;
+const MIN_DATE_W = 90;
 const EDGE_SCROLL_ZONE = 28;
 const EDGE_SCROLL_STEP = 14;
 const LANE_COUNT = 10;
@@ -179,6 +191,8 @@ interface Props {
   onActivateRef: (name: string) => void;
   /** Right-click (viewport coordinates). */
   onMenu: (subject: Subject, x: number, y: number) => void;
+  /** The whole message of a commit (rows only carry the first line). */
+  messageOf: (oid: string) => Promise<string>;
   /** Short text for the drag ghost. */
   labelFor: (s: Subject) => string;
   /** Uncommitted changes, drawn as a row above the first commit. */
@@ -188,6 +202,8 @@ interface Props {
   headBranch: string | null;
   refKinds: ReadonlyMap<string, RefInfo["kind"]>;
   refsW: number;
+  /** 0 makes the graph as wide as its lanes need. */
+  graphW: number;
   authorW: number;
   dateW: number;
   /** "absolute" shows 07/10/2026 @ 14:37, "relative" shows 26d ago. */
@@ -201,6 +217,7 @@ interface Props {
   /** Asks for the name of a new branch, in the branch column of the commit it starts from. */
   naming: { onCreate: (name: string) => void; onCancel: () => void } | null;
   onResizeRefs: (w: number) => void;
+  onResizeGraph: (w: number) => void;
   onResizeAuthor: (w: number) => void;
   onResizeDate: (w: number) => void;
 }
@@ -216,8 +233,26 @@ interface Tip {
   row: number;
   x: number;
   y: number;
-  /** Over the branch/tag column: list the row's refs instead of the commit. */
-  refs: boolean;
+  /** What the pointer rests on: each column explains itself. */
+  part: Part;
+}
+
+type Part = "refs" | "node" | "message" | "author" | "date";
+
+/** Fading what is outside a branch: `level` is how far it has gone, from 0 (nothing) to 1. */
+interface Fade {
+  rows: ReadonlySet<number>;
+  /** Since when, and from which level, it has been going out or coming back. */
+  since: number;
+  from: number;
+  out: boolean;
+}
+
+/** Fading out slows down at the end, and coming back speeds up. */
+function fadeLevel(f: Fade, now: number): number {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return f.out ? 1 : 0;
+  const t = Math.min(1, (now - f.since) / (f.out ? FADE_OUT_MS : FADE_BACK_MS));
+  return f.out ? 1 - (1 - f.from) * (1 - t) ** 2 : f.from * (1 - t * t);
 }
 
 export function GraphCanvas({
@@ -233,12 +268,14 @@ export function GraphCanvas({
   onDrop,
   onActivateRef,
   onMenu,
+  messageOf,
   labelFor,
   wip,
   headRow,
   headBranch,
   refKinds,
   refsW,
+  graphW: graphPref,
   authorW,
   dateW,
   dateStyle,
@@ -249,6 +286,7 @@ export function GraphCanvas({
   bands: showBands,
   naming,
   onResizeRefs,
+  onResizeGraph,
   onResizeAuthor,
   onResizeDate,
 }: Props) {
@@ -259,7 +297,8 @@ export function GraphCanvas({
   const [viewH, setViewH] = useState(600);
   const [scrollbarW, setScrollbarW] = useState(0);
   const [paneW, setPaneW] = useState(0);
-  const [graphW, setGraphW] = useState(PAD * 2 + LANE_W);
+  const [lanesW, setLanesW] = useState(PAD * 2 + LANE_W);
+  const graphW = graphPref > 0 ? graphPref : lanesW;
   // The rows on screen, so the same rows can be offered to screen readers as a list (see below).
   const [win, setWin] = useState({ first: 0, last: 0 });
   const raf = useRef(0);
@@ -290,16 +329,16 @@ export function GraphCanvas({
   let dateEff = showDate ? dateW : 0;
   if (paneW > 0) {
     let over = authEff + dateEff - (paneW - refsEff - graphW - MIN_MESSAGE_W);
-    const cutA = over > 0 && authEff ? Math.min(over, Math.max(0, authEff - 90)) : 0;
+    const cutA = over > 0 && authEff ? Math.min(over, Math.max(0, authEff - MIN_AUTHOR_W)) : 0;
     authEff -= cutA;
     over -= cutA;
-    const cutD = over > 0 && dateEff ? Math.min(over, Math.max(0, dateEff - 135)) : 0;
+    const cutD = over > 0 && dateEff ? Math.min(over, Math.max(0, dateEff - MIN_DATE_W)) : 0;
     dateEff -= cutD;
     over -= cutD;
     if (over > 0) authEff = 0;
   }
-  const latest = useRef({ authorQuery: authorNeedle, showAvatars, count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale });
-  latest.current = { authorQuery: authorNeedle, showAvatars, count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale };
+  const latest = useRef({ authorQuery: authorNeedle, showAvatars, count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, graphW, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale });
+  latest.current = { authorQuery: authorNeedle, showAvatars, count, selected, picked, wip, headRow, headBranch, refKinds, refsW: refsEff, graphW, authorW: authEff, dateW: dateEff, dateStyle, ghost: showGhost, bands: showBands, offset, scale };
 
   /** The scroll position in list pixels (a real one, times the stretch). */
   const listTop = () => (scroller.current?.scrollTop ?? 0) * latest.current.scale;
@@ -312,7 +351,14 @@ export function GraphCanvas({
   const [tip, setTip] = useState<Tip | null>(null);
   const tipTimer = useRef(0);
   const tipKey = useRef<string | null>(null);
+  const [fullText, setFullText] = useState<{ oid: string; text: string } | null>(null);
+  /** Rows whose labels do not all fit: hovering them opens the whole list. */
+  const cramped = useRef(new Set<number>());
+  /** While a label is hovered, the text of the commits outside its branch is faded. */
+  const fade = useRef<Fade | null>(null);
+  const fadeTimer = useRef(0);
 
+  const drawAgain = useRef<() => void>(() => undefined);
   const draw = useCallback(() => {
     raf.current = 0;
     const cv = canvas.current;
@@ -333,6 +379,7 @@ export function GraphCanvas({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     badges.current.clear();
+    cramped.current.clear();
 
     const { count: n, selected: sel, wip: wipInfo, headRow: headIdx, headBranch: headName, refKinds: kinds, offset: off } =
       latest.current;
@@ -347,9 +394,16 @@ export function GraphCanvas({
     const firstDisplay = Math.max(0, Math.floor(top / ROW_H));
     const lastDisplay = Math.min(total - 1, Math.ceil((top + h) / ROW_H));
     setWin((w) => (w.first === firstDisplay && w.last === lastDisplay ? w : { first: firstDisplay, last: lastDisplay }));
-    const gW = PAD * 2 + Math.min(store.maxLanes, MAX_GRAPH_LANES) * LANE_W;
+    const gW = latest.current.graphW;
     const now = Date.now();
     const yOf = (display: number) => display * ROW_H - top;
+    const fading = fade.current;
+    const faded = fading ? fadeLevel(fading, performance.now()) : 0;
+    const veil = (d: number, from: number) => {
+      if (faded <= 0) return;
+      ctx.fillStyle = rgba(pal.bg, FADE_DEPTH * faded);
+      ctx.fillRect(from, yOf(d), w - from, ROW_H);
+    };
     if (nameBox.current && latest.current.headRow !== null) {
       nameBox.current.style.transform = `translateY(${yOf(latest.current.headRow + off)}px)`;
     }
@@ -575,6 +629,7 @@ export function GraphCanvas({
           ctx.fillText(String(n), x, cy + 0.5);
           x += ctx.measureText(String(n)).width + 9;
         }
+        if (d !== selDisplay && !(headIdx !== null && fading?.rows.has(headIdx))) veil(d, messageLeft);
         continue;
       }
 
@@ -676,7 +731,10 @@ export function GraphCanvas({
           ctx.fillText(`+${layout.more}`, base - REF_PAD - MORE_W / 2, cy + 0.5);
         }
       }
-      if (rowBadges.length) badges.current.set(r, rowBadges);
+      if (rowBadges.length) {
+        badges.current.set(r, rowBadges);
+        if (layout && (layout.more > 0 || layout.items.some((it) => it.label !== it.chip.label))) cramped.current.add(r);
+      }
 
       ctx.font = `13px ${pal.font}`;
       ctx.fillStyle = isSel(d) ? pal.selectedText : pal.text;
@@ -688,8 +746,14 @@ export function GraphCanvas({
         ctx.fillStyle = rgba(pal.bg, 0.62);
         ctx.fillRect(0, yOf(d), w, ROW_H);
       }
+      if (!isSel(d) && !fading?.rows.has(r)) veil(d, messageLeft);
     }
+
+    // The next frame of a fade that is still going; one that has come back completely is over.
+    if (fading && !fading.out && faded <= 0) fade.current = null;
+    else if (fading && faded < 1) raf.current = requestAnimationFrame(() => drawAgain.current());
   }, [store]);
+  drawAgain.current = draw;
 
   const schedule = useCallback(() => {
     if (!raf.current) raf.current = requestAnimationFrame(draw);
@@ -730,7 +794,7 @@ export function GraphCanvas({
   }, [schedule]);
 
   useEffect(() => {
-    setGraphW(PAD * 2 + Math.min(store.maxLanes, MAX_GRAPH_LANES) * LANE_W);
+    setLanesW(PAD * 2 + Math.min(store.maxLanes, MAX_GRAPH_LANES) * LANE_W);
   }, [count, store]);
 
   useEffect(schedule, [count, selected, picked, wip, headRow, headBranch, refKinds, refsEff, authEff, dateEff, dateStyle, showGhost, showBands, showAvatars, authorNeedle, schedule]);
@@ -771,7 +835,13 @@ export function GraphCanvas({
     return () => sc.removeEventListener("wheel", onWheel);
   }, []);
 
-  useEffect(() => () => window.clearTimeout(tipTimer.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(tipTimer.current);
+      window.clearTimeout(fadeTimer.current);
+    },
+    [],
+  );
   useEffect(() => subscribeAvatars(schedule), [schedule]);
 
   /** Pointer position relative to the scroller's visible area. */
@@ -787,6 +857,45 @@ export function GraphCanvas({
     window.clearTimeout(tipTimer.current);
     tipKey.current = null;
     setTip(null);
+    setFocus(null);
+  };
+
+  /** Fades what is outside the branch of `row` after a pause; null brings it back. */
+  const setFocus = (row: number | null) => {
+    window.clearTimeout(fadeTimer.current);
+    const start = (rows: ReadonlySet<number>, out: boolean) => {
+      const now = performance.now();
+      fade.current = { rows, since: now, from: fade.current ? fadeLevel(fade.current, now) : 0, out };
+      schedule();
+    };
+    if (row === null) {
+      if (fade.current?.out) start(fade.current.rows, false);
+      return;
+    }
+    fadeTimer.current = window.setTimeout(() => start(ownLine(store, row), true), FADE_DELAY_MS);
+  };
+
+  /** The column under `x`, or the commit's own dot; null between them. */
+  const partAt = (x: number, row: number): Part | null => {
+    const l = latest.current;
+    if (x < l.refsW) return badges.current.has(row) ? "refs" : null;
+    const right = size.current.w;
+    if (x > right - l.dateW) return "date";
+    if (x > right - l.dateW - l.authorW) return "author";
+    const g = store.rows[row]?.graph;
+    if (!g) return null;
+    if (Math.abs(x - (l.refsW + PAD + g.lane * LANE_W + LANE_W / 2)) <= AVATAR_R + 1) return "node";
+    return x > l.refsW + l.graphW ? "message" : null;
+  };
+
+  const showTip = (at: Tip) => {
+    setTip(at);
+    const commit = store.rows[at.row];
+    if (at.part !== "message" || !commit) return;
+    messageOf(commit.oid).then(
+      (text) => setFullText({ oid: commit.oid, text }),
+      () => undefined, // the first line, already shown, is what there is
+    );
   };
 
   const endDrag = () => {
@@ -819,6 +928,7 @@ export function GraphCanvas({
     if (p && !dragRef.current && p.subject.kind !== "wip" && isDrag(x - p.x, y - p.y)) {
       scroller.current?.setPointerCapture(p.pointerId);
       dragRef.current = { source: p.subject, x, y, target: null };
+      if (scroller.current) scroller.current.style.cursor = "";
     }
 
     if (dragRef.current) {
@@ -837,17 +947,24 @@ export function GraphCanvas({
     }
 
     const display = rowAt(y, top, latest.current.count + latest.current.offset);
-    setHover(x <= size.current.w ? display : null);
-
-    // Plain hover: show a tooltip once the pointer rests on a commit row.
+    // Plain hover: what the pointer rests on explains itself after a moment.
+    const inside = x <= size.current.w && !p;
     const row = display === null || display < latest.current.offset ? null : display - latest.current.offset;
-    const inRefs = x < latest.current.refsW;
-    const key = row === null ? null : `${row}:${inRefs}`;
+    const part = row === null || !inside ? null : partAt(x, row);
+    // The label column only answers where there is a label; everywhere else the whole row does.
+    const live = inside && display !== null && (x >= latest.current.refsW || (row !== null && badges.current.has(row)));
+    setHover(live ? display : null);
+    if (scroller.current) scroller.current.style.cursor = live ? "pointer" : "";
+    const key = part === null ? null : `${row}:${part}`;
     if (key !== tipKey.current) {
       hideTip();
       tipKey.current = key;
-      if (row !== null && x <= size.current.w) {
-        tipTimer.current = window.setTimeout(() => setTip({ row, x, y, refs: inRefs }), TOOLTIP_DELAY_MS);
+      if (row !== null && part !== null) {
+        if (part === "refs") setFocus(row);
+        if (part !== "refs" || cramped.current.has(row)) {
+          if (part === "refs") showTip({ row, x, y, part });
+          else tipTimer.current = window.setTimeout(() => showTip({ row, x, y, part }), TOOLTIP_DELAY_MS);
+        }
       }
     }
   };
@@ -937,7 +1054,47 @@ export function GraphCanvas({
     return { left: 0, top: y, width: size.current.w, height: ROW_H };
   })();
   const tipRowData = tip ? store.rows[tip.row] : undefined;
-  const tipChips = tip?.refs && tipRowData ? chipsFor(tipRowData.refs, headBranch, refKinds) : [];
+  const tipChips = tip?.part === "refs" && tipRowData ? chipsFor(tipRowData.refs, headBranch, refKinds) : [];
+  const tipLane = (tipRowData?.graph.color ?? 0) % LANE_COUNT;
+  const tipText = (() => {
+    if (!tip || !tipRowData) return null;
+    const who = tipRowData.author_email ? `${tipRowData.author} <${tipRowData.author_email}>` : tipRowData.author;
+    switch (tip.part) {
+      case "node":
+        return tipRowData.parents.length > 1 ? `Merge commit by ${who}` : who;
+      case "author":
+        return who;
+      case "date":
+        return new Date(tipRowData.time * 1000).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" });
+      case "message":
+        return fullText?.oid === tipRowData.oid ? fullText.text : tipRowData.summary;
+      default:
+        return null;
+    }
+  })();
+  // The dividers between the columns, like a spreadsheet's: each follows the pointer and only the message column,
+  // or the neighbour when there is none in between, gives way.
+  const spare = Math.max(0, paneW - refsEff - graphW - authEff - dateEff - MIN_MESSAGE_W);
+  // The left columns can also push the author and the date down to their minimums.
+  const push = spare + Math.max(0, authEff - MIN_AUTHOR_W) + Math.max(0, dateEff - MIN_DATE_W);
+  const handles = [
+    refsEff > 0 && { label: "Resize branch and tag column", at: refsEff, value: refsEff, min: MIN_REFS_W, max: refsEff + push, reset: 190, onChange: onResizeRefs },
+    { label: "Resize graph column", at: refsEff + graphW, value: graphW, min: MIN_GRAPH_W, max: graphW + push, reset: 0, onChange: onResizeGraph },
+    authEff > 0 && { label: "Resize author column", at: paneW - dateEff - authEff, value: authEff, min: MIN_AUTHOR_W, max: authEff + spare, reset: 170, invert: true, onChange: onResizeAuthor },
+    dateEff > 0 && {
+      label: "Resize date column",
+      at: paneW - dateEff,
+      value: dateEff,
+      min: MIN_DATE_W,
+      max: authEff > 0 ? dateEff + authEff - MIN_AUTHOR_W : dateEff + spare,
+      reset: 180,
+      invert: true,
+      onChange: (w: number) => {
+        if (authEff > 0) onResizeAuthor(Math.max(MIN_AUTHOR_W, authEff + dateEff - w));
+        onResizeDate(w);
+      },
+    },
+  ].filter((h) => h !== false);
   const showSkeleton = loading && count === 0;
 
   return (
@@ -946,15 +1103,6 @@ export function GraphCanvas({
         {showRefs && (
           <div className="gh-cell gh-refs" style={{ width: refsW }}>
             {t("graph.colRefs")}
-            <Splitter
-              orientation="vertical"
-              label="Resize branch and tag column"
-              value={refsW}
-              min={120}
-              max={420}
-              reset={190}
-              onChange={onResizeRefs}
-            />
           </div>
         )}
         <div className="gh-cell" style={{ width: graphW }}>
@@ -963,16 +1111,6 @@ export function GraphCanvas({
         <div className="gh-cell gh-grow">{t("graph.colMessage")}</div>
         {authEff > 0 && (
           <div className="gh-cell gh-resizable" style={{ width: authEff }}>
-            <Splitter
-              orientation="vertical"
-              label="Resize author column"
-              value={authorW}
-              min={90}
-              max={320}
-              reset={170}
-              invert
-              onChange={onResizeAuthor}
-            />
             <span className="gh-label">{t("graph.colAuthor")}</span>
             <button
               type="button"
@@ -991,16 +1129,6 @@ export function GraphCanvas({
         )}
         {dateEff > 0 && (
           <div className="gh-cell gh-resizable" style={{ width: dateEff, paddingRight: 30 }}>
-            <Splitter
-              orientation="vertical"
-              label="Resize date column"
-              value={dateW}
-              min={64}
-              max={240}
-              reset={180}
-              invert
-              onChange={onResizeDate}
-            />
             <span className="gh-label">{t("graph.colDate")}</span>
           </div>
         )}
@@ -1019,6 +1147,21 @@ export function GraphCanvas({
           <Settings2 size={13} strokeWidth={2} />
         </button>
       </div>
+      {handles.map(({ at, ...h }) => (
+        // As tall as the column. The wheel still belongs to the list underneath.
+        <div
+          key={h.label}
+          className="gh-handle"
+          style={{ left: at }}
+          onWheel={(e) => {
+            const sc = scroller.current;
+            const dy = e.deltaMode === 1 ? e.deltaY * ROW_H : e.deltaY;
+            if (sc) sc.scrollTop += dy / latest.current.scale;
+          }}
+        >
+          <Splitter orientation="vertical" {...h} max={Math.max(h.min, h.max)} />
+        </div>
+      ))}
       {colMenu && (
         <Menu
           x={colMenu.x}
@@ -1080,7 +1223,9 @@ export function GraphCanvas({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={endDrag}
-          onPointerLeave={() => {
+          onPointerLeave={(e) => {
+            // The opened label list lies over the graph: moving onto it is not leaving.
+            if (e.relatedTarget instanceof Element && e.relatedTarget.closest(".refs-open")) return;
             hideTip();
             setHover(null);
           }}
@@ -1171,58 +1316,59 @@ export function GraphCanvas({
               {labelFor(drag.source)}
             </div>
           )}
-          {tip && tipRowData && !drag && tip.refs && tipChips.length > 0 && (
+          {tip && tipText && !drag && (
             <div
-              className="graph-tooltip refs-tip"
-              style={{
-                left: Math.min(tip.x + 14, Math.max(0, size.current.w - 340)),
-                top: Math.min(tip.y + 18, Math.max(0, size.current.h - 40 - tipChips.length * 44)),
+              className={tip.part === "message" ? "graph-tip wide" : "graph-tip"}
+              ref={(el) => {
+                if (!el) return;
+                // Under the row, or above it when there is no room; never past the right edge.
+                const rowTop = (tip.row + offset) * ROW_H - listTop();
+                const below = rowTop + ROW_H + 2;
+                const fits = below + el.offsetHeight <= size.current.h;
+                el.style.top = `${fits ? below : Math.max(2, rowTop - el.offsetHeight - 2)}px`;
+                el.style.left = `${Math.max(4, Math.min(tip.x - 12, size.current.w - el.offsetWidth - 6))}px`;
               }}
             >
-              {tipChips.map((c) => (
-                <div key={c.ref} className="rt-row">
-                  <strong>{c.label}</strong>
-                  <span className="rt-where">
-                    {c.local && (
-                      <span>
-                        <Laptop size={12} /> on this computer
-                      </span>
-                    )}
-                    {c.remotes.map((r) => (
-                      <span key={r}>
-                        <Cloud size={12} /> {r}
-                      </span>
-                    ))}
-                    {c.kind === "tag" && <span>tag</span>}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-          {tip && tipRowData && !drag && !tip.refs && (
-            <div
-              className="graph-tooltip"
-              style={{
-                left: Math.min(tip.x + 14, Math.max(0, size.current.w - 360)),
-                top: Math.min(tip.y + 18, Math.max(0, size.current.h - 120)),
-              }}
-            >
-              <div className="gt-author">
-                <Avatar name={tipRowData.author} email={tipRowData.author_email} sha={tipRowData.oid} size={22} />
-                <div>
-                  <strong>{tipRowData.author}</strong>
-                  <span>{new Date(tipRowData.time * 1000).toLocaleString()}</span>
-                </div>
-              </div>
-              <p className="gt-summary">{tipRowData.summary}</p>
-              <div className="gt-meta">
-                <code>{tipRowData.oid.slice(0, 10)}</code>
-                {tipRowData.parents.length > 1 && <span>Merge of {tipRowData.parents.length} parents</span>}
-                {tipRowData.parents.length === 0 && <span>Root commit</span>}
-              </div>
+              {tipText}
             </div>
           )}
         </div>
+        {tip && !drag && tipChips.length > 0 && (
+          <div
+            className="refs-open"
+            style={{ left: REF_PAD, top: (tip.row + offset) * ROW_H - top + (ROW_H - CHIP_H) / 2, minWidth: refsEff - REF_PAD * 2 }}
+            onPointerLeave={hideTip}
+          >
+            {tipChips.map((c, i) => (
+              // The first label only covers its own drawing: presses go through, so it can still be dragged.
+              <button
+                key={c.ref}
+                type="button"
+                tabIndex={-1}
+                aria-hidden="true"
+                className={`ref-chip${c.kind === "head" ? " head" : ""}${i === 0 ? " through" : ""}`}
+                style={{ "--lane": `var(--lane-${tipLane})` } as React.CSSProperties}
+                onClick={() => onSelect(tip.row)}
+                onDoubleClick={() => {
+                  hideTip();
+                  onActivateRef(c.ref);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  hideTip();
+                  onSelect(tip.row);
+                  onMenu({ kind: "ref", name: c.ref, row: tip.row }, e.clientX, e.clientY);
+                }}
+              >
+                {c.kind === "head" && <Check size={13} strokeWidth={3} />}
+                <span>{c.label}</span>
+                {c.local && <Laptop size={13} />}
+                {c.kind === "tag" && <Tag size={13} />}
+                {c.remotes.length > 0 && <Cloud size={13} />}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

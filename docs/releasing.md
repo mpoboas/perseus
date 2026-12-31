@@ -8,14 +8,15 @@ need the owner's accounts, money or keys are listed separately so nothing is mis
 - `security`: `cargo deny` and `pnpm audit` on every push and weekly.
 - `check` (Windows, macOS, Linux): `pnpm build`, Vitest, `cargo fmt`, `clippy -D warnings`, `cargo test`.
 - `windows-build`: unsigned NSIS installer, then the end-to-end tests (`pnpm e2e`) against the
-  production executable; the installer is uploaded as an artifact. The NSIS installer registers the
+  production executable; the installer is uploaded as an artifact. A new push to a pull request cancels the run of
+  the one before. The NSIS installer registers the
   `perseus-app://` address for the installing user (from `plugins.deep-link` in `tauri.conf.json`). Nobody has
   yet run an installer built here to confirm that, so check *Settings → General → Links* and opening a link
   after the first install.
 - `other-bundles`: `.dmg` (macOS, ad-hoc signed) and `.AppImage` / `.deb` (Linux) as artifacts. A green job
   means "it builds", not "it was run". Locally, `pnpm tauri build` on a Mac makes `Perseus.app` and the `.dmg`
   (`src-tauri/tauri.macos.conf.json` sets the targets, the icon, the minimum system version, 12, and the ad-hoc
-  signature); the `.app` was launched and opened its window, the `.dmg` was built but not opened on a clean Mac.
+  signature).
   The Linux bundles have not been run.
 
 ## Publishing a release
@@ -74,8 +75,8 @@ builds the helpers for both architectures and joins them with `lipo`.
 1. All CI jobs green on `main`.
 2. Bump the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (and the
    crates that carry one) to the same number.
-3. Write the version's section of `CHANGELOG.md` from `git log <last-tag>..HEAD --format=%s`; it
-   becomes the release notes. Commit subjects are the detailed changelog, one line each.
+3. Turn `## Unreleased` in `CHANGELOG.md` into the version's section, and check it against
+   `git log <last-tag>..HEAD --format=%s`; it becomes the release notes. Commit subjects are the detailed changelog, one line each.
 4. Download the three artifacts and run them on clean machines: install, open a repository, fetch,
    commit, push over HTTPS and SSH, uninstall.
 5. Tag `vX.Y.Z` and push the tag: the release workflow builds and publishes everything.
@@ -86,16 +87,16 @@ builds the helpers for both architectures and joins them with `lipo`.
 |---|---|
 | **Windows code signing** (Authenticode certificate or Azure Trusted Signing) | Needs a paid identity; unsigned installers trigger SmartScreen |
 | **macOS signing and notarization** | Needs an Apple Developer account (Developer ID certificate, app-specific password or API key) |
-| **Publishing the repository** | The `birth` branch is local; where and when to publish (public or private first) is the owner's call |
-| **Name and branding check** | Bundle identifier `dev.perseus.app` is a placeholder; trademark and domain were not checked |
-| **Hands-on macOS and Linux verification** | macOS: built, tests pass, release app launched; installing from the `.dmg` on a clean machine, the Keychain prompts, opening a link, and a long session are still to be done. Linux needs the hardware: keychain backends (Secret Service may be missing), WebKit canvas rendering and HiDPI are unverified |
+| **Name and branding check** | Bundle identifier `dev.perseus.app` was meant as a placeholder, and changing it now moves everyone's data folder; trademark and domain were not checked |
+| **Hands-on Linux verification** | Needs a machine: keychain backends (Secret Service may be missing), WebKit canvas rendering and HiDPI are unverified. On macOS, installing the `.dmg` on a clean machine and opening a `perseus-app://` link are still to be tried |
 | **Screen-reader pass** | The audit in `docs/accessibility.md` is done (contrast, keyboard, names, a list for the graph); it needs a person with VoiceOver / NVDA |
-| **More translation** | The catalogue and Portuguese exist for the first screens (`docs/localisation.md`); the dialogs are still English |
+| **More translation** | The catalogue and Portuguese exist for part of the window (`docs/localisation.md`); the sidebar, the changes panel and most dialogs are still English |
 
 ## Opening an unsigned macOS build
 
-Until the app is signed with a Developer ID and notarized, macOS shows "cannot be opened because the developer
-cannot be verified". Right-click `Perseus.app` → Open → Open, once. Say so in the release notes.
+Until the app is signed with a Developer ID and notarized, macOS refuses the first launch. Try to open
+it once, then go to *System Settings → Privacy & Security → Open Anyway*; before macOS 15, a right-click on `Perseus.app` →
+*Open* → *Open* also works. The release notes, written by `release.yml`, say so.
 
 ## Signing secrets
 

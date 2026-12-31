@@ -463,16 +463,29 @@ mark {
   gap: 6px;
   padding: 0 10px 8px;
 }
+/* Headers stay in view: open sections share the height and scroll on their own, closed ones sit below. */
 .sidebar-scroll {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow: auto;
   border-top: 1px solid var(--border);
 }
 .side-section {
+  flex: none;
+  display: flex;
+  flex-direction: column;
   border-bottom: 1px solid var(--border);
 }
+.side-section.open {
+  flex: 1 1 auto;
+  min-height: 96px;
+}
 .side-section > ul {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   padding: 2px 6px 8px;
 }
 .side-head {
@@ -496,9 +509,105 @@ mark {
 .side-head > svg + svg {
   color: var(--text-faint);
 }
-.side-head:hover {
+.side-head:hover,
+.side-head:hover > svg {
   color: var(--text);
+}
+.side-head-wrap {
+  position: relative;
+  flex: none;
+}
+/* The green plus takes the place of the count while the header is hovered. */
+.side-add {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border: 1px solid var(--success);
+  border-radius: 3px;
+  background: var(--success-soft);
+  color: var(--success);
+  opacity: 0;
+}
+.side-add:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--success) 38%, transparent);
+  color: var(--text);
+}
+.side-head-wrap:hover .side-add,
+.side-add:focus-visible {
+  opacity: 1;
+}
+.side-head-wrap.has-add:hover .side-count,
+.side-head-wrap.has-add:focus-within:has(.side-add:focus-visible) .side-count {
+  visibility: hidden;
+}
+/* A row with an eye in the left gutter and three dots at the right, both on hover. */
+.side-item {
+  position: relative;
+  border-radius: var(--radius-xs);
+}
+.side-item:hover {
   background: var(--surface-2);
+}
+.side-eye,
+.side-more {
+  position: absolute;
+  top: 2px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-dim);
+  opacity: 0;
+}
+.side-eye {
+  left: 3px;
+  color: var(--success);
+}
+.side-eye.pinned:not(:hover) {
+  color: var(--text-dim);
+}
+.side-more {
+  right: 3px;
+}
+.side-eye:hover,
+.side-more:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.side-eye.pinned,
+.side-item:hover > .side-eye,
+.side-item:hover > .side-more,
+.side-eye:focus-visible,
+.side-more:focus-visible {
+  opacity: 1;
+}
+/* What sits at the right end moves over for the dots. */
+.side-item.has-more:hover > .side-row {
+  padding-right: 26px;
+}
+.side-item > .side-check {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 14px;
+  height: 14px;
+  padding: 1px;
+  border-radius: 3px;
+  background: var(--success);
+  color: var(--bg);
+  pointer-events: none;
+}
+.side-item.head:hover > .side-check {
+  visibility: hidden;
 }
 .side-head span:nth-of-type(1) {
   flex: 1;
@@ -530,11 +639,12 @@ mark {
   color: var(--text);
   text-align: left;
 }
-.side-row:hover {
+.side-row:hover,
+.side-row.current {
   background: var(--surface-2);
 }
 .side-row.head {
-  background: var(--accent-soft);
+  background: var(--success-soft);
   font-weight: 650;
 }
 .side-icon {
@@ -542,7 +652,7 @@ mark {
   color: var(--text-faint);
 }
 .side-row.head .side-icon {
-  color: var(--accent);
+  color: var(--success);
 }
 .side-folder {
   color: var(--text-dim);
@@ -585,6 +695,7 @@ mark {
 /* ---------- Graph ---------- */
 
 .graph-wrap {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -673,11 +784,20 @@ mark {
   overflow: hidden;
   white-space: nowrap;
 }
-.gh-refs .splitter {
+/* A column's divider, from the header down, centred on the line the graph draws. */
+.gh-handle {
   position: absolute;
+  z-index: 2;
   top: 0;
-  right: 0;
   bottom: 0;
+  display: flex;
+  width: 1px;
+}
+.gh-handle .splitter-vertical::after {
+  inset: 0 -5px;
+  border: 2px solid transparent;
+  border-width: 0 4px;
+  background-clip: padding-box;
 }
 .gh-grow {
   flex: 1;
@@ -692,7 +812,9 @@ mark {
   position: absolute;
   inset: 0;
   overflow-x: hidden;
-  overflow-y: scroll;
+  /* No bar when everything fits, and a solid track: WebKit paints a transparent one white here. */
+  overflow-y: auto;
+  scrollbar-color: var(--border-strong) var(--graph-bg);
   outline: none;
 }
 /* The selected row is the focus indicator; a ring around the whole list is just noise. */
@@ -746,42 +868,64 @@ mark {
   font-weight: 600;
   box-shadow: var(--shadow-pop);
 }
-.graph-tooltip {
+/* One small dark tip per column, and the full list of a row's labels. */
+.graph-tip {
   position: absolute;
-  width: 340px;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  border: 1px solid var(--border-strong);
+  max-width: 420px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--tip-bg);
+  color: var(--tip-text);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   box-shadow: var(--shadow-pop);
-  animation: fade-in var(--dur) var(--ease);
 }
-.gt-author {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.graph-tip.wide {
+  max-width: 560px;
+  max-height: 260px;
+  overflow: hidden;
 }
-.gt-author div {
+.refs-open {
+  position: absolute;
+  z-index: 3;
   display: flex;
   flex-direction: column;
-  line-height: 1.25;
+  gap: 2px;
+  max-width: min(560px, 90%);
+  pointer-events: none;
 }
-.gt-author span {
-  color: var(--text-faint);
-  font-size: 11.5px;
-}
-.gt-summary {
-  margin: 8px 0 6px;
-  font-weight: 600;
-  word-break: break-word;
-}
-.gt-meta {
+.ref-chip {
   display: flex;
   align-items: center;
-  gap: 10px;
-  color: var(--text-dim);
-  font-size: 12px;
+  gap: 5px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--lane) 55%, var(--graph-bg));
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  pointer-events: auto;
 }
+.ref-chip.through {
+  pointer-events: none;
+}
+.ref-chip:hover {
+  background: color-mix(in srgb, var(--lane) 75%, var(--graph-bg));
+}
+.ref-chip > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ref-chip > svg {
+  flex: none;
+}
+
 
 /* ---------- Detail panel ---------- */
 
@@ -998,8 +1142,75 @@ mark {
 .file-row:hover {
   background: var(--surface-2);
 }
-.file-row.active {
+.file-row.active,
+.file-row.picked {
   background: var(--accent-soft);
+}
+.file-row,
+.dir-wrap {
+  position: relative;
+}
+/* Buttons that cover the right end of a row while it is hovered. */
+.row-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+}
+.file-row:hover .row-actions,
+.file-row:focus-within .row-actions,
+.dir-wrap:hover .row-actions,
+.dir-wrap:focus-within .row-actions {
+  background: var(--surface-2);
+}
+.file-row.active .row-actions,
+.file-row.picked .row-actions {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-1));
+}
+.stage-btn {
+  height: 21px;
+  padding: 0 8px;
+  border: 1px solid;
+  border-radius: 3px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.dir-counts {
+  display: inline-flex;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.dir-counts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.wip-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--accent-soft);
+  font-size: 13px;
+}
+.wip-banner button {
+  height: 23px;
+  padding: 0 9px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text);
+  white-space: nowrap;
+}
+.wip-banner button:hover {
+  background: var(--accent);
+  color: var(--accent-fg);
 }
 .file-main {
   flex: 1;
@@ -1783,7 +1994,9 @@ mark {
   opacity: 0;
 }
 .file-row:hover .row-action,
-.file-row:focus-within .row-action {
+.file-row:focus-within .row-action,
+.dir-wrap:hover .row-action,
+.dir-wrap:focus-within .row-action {
   opacity: 1;
 }
 .remote-list {
@@ -2507,35 +2720,6 @@ mark {
   max-width: 320px;
 }
 
-.refs-tip {
-  width: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 200px;
-  max-width: 420px;
-}
-.rt-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.rt-row strong {
-  overflow-wrap: anywhere;
-  font-size: 13px;
-}
-.rt-where {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  color: var(--text-dim);
-  font-size: 12px;
-}
-.rt-where span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
 
 /* Sidebar: "Viewing N" line, collapse button and icon rail */
 .sidebar-viewing {
@@ -2935,6 +3119,10 @@ mark {
   padding: 0;
   border: 0;
   background: transparent;
+}
+.repos-fold:hover,
+.repos-fold:hover .muted {
+  color: var(--accent);
 }
 .repos-fold h2 {
   font-size: 13.5px;

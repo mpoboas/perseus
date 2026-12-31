@@ -2,6 +2,26 @@
 
 Commit subjects are the detailed changelog (`git log --format=%s`); this file is the summary for each release.
 
+## 0.4.0: hovering, clicking and a window that remembers
+
+**Hovering and clicking, in the whole window**
+- Sidebar: every branch, tag, folder and remote has an eye that hides it from the graph and three dots that open the
+  same menu as a right-click. Section titles open with a click, fill the sidebar with a double click and choose
+  which sections are shown with a right-click; their count turns into a *+* under the pointer. Remotes, worktrees, submodules,
+  issues and Gitflow branches have menus of their own, and clicking a stash shows what is in it.
+- Graph: hovering a label shows its whole name and the labels it was covering, and after a moment gently fades the
+  commits outside that branch's own line. Every column, the graph included, can be resized from anywhere along its divider. Each column has its own tooltip: the whole message, the author's address, the date. The uncommitted changes row has a menu.
+- Files: *Stage File* appears on the row under the pointer, folders can be staged at once, Ctrl/Cmd and Shift select
+  several files, and a right-click offers stash, discard, ignore, open in the editor, show in folder and copy path.
+- A commit says when there are uncommitted changes and takes you to them.
+- Repository lists have a right-click menu. Tooltips look the same everywhere, and everything that can be
+  clicked says so with the pointer.
+
+**The window**
+- Opens with the size and in the place it had when it was closed, maximized or full screen included. The first time it
+  fills the screen.
+- The graph's scroll bar no longer turns white on macOS when all commits fit.
+
 ## 0.3.0: closer to GitKraken, profiles that carry everything
 
 **Closer to GitKraken**

@@ -1,12 +1,9 @@
 # Perseus vs GitKraken Desktop
 
-Originally researched 2026-11-01 against GitKraken Desktop's official documentation, pricing page
-and release notes (the installed copy on this machine is **12.6.1**; the version was confirmed
-from the binary, but its UI was never toured because its window was minimized and only click
-access was available). **Perseus status was re-checked on 2026-11-02** against this repository
-at commit `20758b9` (end of Tier 1 below), by reading the code and running the release build; the
-"Repository management" rows were re-checked again after that section was completed (favorites, names,
-tab sets per profile, maintenance, forks, links). The GitKraken columns were not re-researched.
+Researched on 2026-11-01 from GitKraken Desktop's documentation, pricing page and release notes. In December 2026 the
+installed app (12.8) was used side by side with Perseus for the window, toolbar, tabs, graph, panels and hovering, and
+its [release notes from 8.0 to 12.8](gitkraken-release-notes.md) were read. **Perseus's side was checked against the code
+on 2026-12-31**, at version 0.4.0. Prices and plan limits were not checked again.
 
 **Legend.** Perseus: ✅ have · 🟡 partial · ❌ missing · ➕ Perseus-only advantage.
 GitKraken tier: **Free** = Community plan, **Pro+** = paid. GitKraken's free plan only covers
@@ -15,24 +12,14 @@ free, which is the paywall Perseus was built to avoid.
 
 ## Where Perseus stands
 
-Since the first version of this document Perseus went from "the daily core loop" to most of
-what a Git GUI user expects: stash, tags, hunk and line staging, search, clone and init, tabs,
-interactive rebase, a conflict resolver, pull requests for GitHub and GitLab, SSH signing,
-submodules, worktrees, a command palette and themes. The latest round added the diff view's
-syntax colours, word marks, side-by-side layout and picture diffs, undo for stashes, tags and file
-edits, cherry-picking several commits, adding submodules, Gitflow, and a graph that stays
-scrollable past a browser's height limit. A further round finished repository management: favorites,
-names of your own and a set of tabs per profile, maintenance (gc, integrity check, commit graph), forks
-and `perseus-app://` links. It is ahead on cost, privacy and weight.
+Perseus covers what a Git client needs every day, with GitKraken's layout, and is ahead on cost, privacy and weight:
+profiles, private repositories, interactive rebase, worktrees and Gitflow are free, and no account is needed.
 
-It is **still not at parity**. What is missing is mostly depth and polish rather than whole
-areas: **workspaces** (multi-repo), **Bitbucket and Azure DevOps**, in-app **pull request
-review**, **per-line conflict picks**, **GPG signing**, an
-**integrated terminal**, AI helpers, and a signed, auto-updating installer. Section 3 ranks what
-is left.
+It is **not at parity**. The whole areas that are missing are **workspaces**, **Bitbucket and Azure DevOps**, in-app
+**pull request review**, **comparing two commits**, a **terminal** and AI helpers. The conflict resolver has less depth
+(no per-line picks), and the installers are not code-signed. The [roadmap](roadmap.md) says what comes next.
 
-Nothing here has been compared side by side with GitKraken; ✅ means the capability exists and
-was tested, not that it matches GitKraken's polish.
+✅ means the capability exists and was tested, not that it has GitKraken's polish.
 
 ---
 
@@ -57,12 +44,12 @@ was tested, not that it matches GitKraken's polish.
 | Visual commit graph with lanes, merge nodes, ref badges | Free | ✅ canvas, virtualized, streamed |
 | Handles very large histories | Slow reports on huge repos (Electron) | ✅ ➕ measured: 500,000 commits ready in 5.5 s, 131 fps scroll (`docs/performance.md`); past about 285,000 rows the scroll bar is stretched so the oldest commit stays reachable (tested with 320,000) |
 | Ghost branches (show a commit's containing branch) | Free | 🟡 hovering an unlabelled commit shows a faded label of the branch above it in the same colour (a guess for display) |
-| Hover highlight of a branch's commits | Free | ❌ (row hover and selection only) |
+| Hover highlight of a branch's commits | Free | ✅ hovering a label fades, after a moment, everything outside that branch's own line |
 | Hover tooltip with commit details | Free | ✅ |
-| Configurable columns (author, date, sha), resize/reorder, saved per repo | Free | 🟡 branch/tag, author and date columns resize and are saved; not reorderable or toggleable. Same layout as GitKraken: refs left of the graph, avatar nodes |
-| Filter by author / team | Free | 🟡 author filter in search; the graph itself is not filtered |
+| Configurable columns (author, date, sha), resize/reorder, saved per repo | Free | 🟡 every column resizes, from anywhere along its divider, and can be hidden in Settings; not reorderable, no sha column, one layout for all repositories |
+| Filter by author / team | Free | ✅ by author: a filter in the column header dims everybody else, and search takes an author; no teams |
 | Hide and solo branches/tags/remotes | Free | ✅ remembered per repository |
-| Search commits by message, sha, author | Free | ✅ message, author, date range, path |
+| Search commits by message, sha, author | Free | ✅ a bar over the graph with the count and next / previous; message, author, content, date range, path |
 | Keyboard navigation of the graph | Free | ✅ arrows, page, home/end |
 | Selected-commit detail (message, ids, parents, files) | Free | ✅ message card, author and committer with pictures, fact table, signature badge |
 | Jump to parent commit | Free | ✅ |
@@ -75,7 +62,8 @@ was tested, not that it matches GitKraken's polish.
 | Syntax highlighting | Free | ✅ about 25 languages and config formats, with a small built-in highlighter (no HTML is ever generated); other files stay plain |
 | File history | Free | ✅ |
 | Blame | Free | ✅ |
-| Edit and save a file from the diff | Free | ❌ (the conflict resolver can edit by hand) |
+| Edit and save a file from the diff | Free | ❌ *Open in the editor* hands it to VS Code; the conflict resolver can edit by hand |
+| Compare two commits or branches | Yes (plan not checked) | ❌ |
 | Binary/image diff | Free | ✅ pictures (PNG, JPEG, GIF, WebP, BMP, ICO, AVIF, SVG) before and after, side by side or with a swipe slider; other binaries still say "Binary file" |
 | Create / apply patches | Free | ✅ export staged or unstaged changes; apply, optionally staged |
 | Cloud Patches (share a patch without a PR) | Pro | ❌ out of scope (needs a cloud) |
@@ -83,14 +71,14 @@ was tested, not that it matches GitKraken's polish.
 ### Staging and committing
 | Feature | GitKraken | Perseus |
 |---|---|---|
-| Stage / unstage files | Free | ✅ single or all |
+| Stage / unstage files | Free | ✅ single, several selected, a folder or all |
 | Stage / unstage / discard **hunks and lines** | Free | ✅ pick hunks or single lines; discard asks first |
-| Discard changes | Free | ✅ per file or group, with confirmation |
+| Discard changes | Free | ✅ per file, selection or folder, with confirmation |
 | Commit with summary + description | Free | ✅ |
 | Amend last commit | Free | ✅ message pre-filled |
 | Commit templates, conventional-commit helpers | Free | 🟡 the repository's `commit.template` pre-fills the box; no conventional-commit helper |
 | Commit author from active profile | Pro (multiple profiles) | ✅ ➕ |
-| GPG / SSH commit signing | Free (public) | 🟡 SSH signing (key picker or generated key) with verification badges; GPG ❌ |
+| GPG / SSH commit signing | Free (public) | ✅ per profile: SSH (pick or generate a key) or GPG (key id, through the installed `gpg`), with verification badges |
 | Git hooks run on commit / merge / rebase | Free | ✅ git runs them; "Skip commit hooks" option |
 | Co-author handling | Free | ✅ adds `Co-authored-by` trailers |
 
@@ -118,14 +106,14 @@ was tested, not that it matches GitKraken's polish.
 |---|---|---|
 | Built-in merge tool (side-by-side with live output, per-line picks) | Free | 🟡 resolver with ours / theirs / both / hand edit; not per-line picks with a live output pane |
 | Open conflicts in external tools (Beyond Compare, P4Merge…) | Free | ❌ |
-| Conflict Prevention (warn about likely conflicts early) | Pro | ✅ ➕ a toolbar button checks the branch against the main branch as you work (and merges into it when pressed), and a merge or rebase dialog says up front whether it would conflict, free. Not done: warnings about other people's branches |
+| Conflict Prevention (warn about likely conflicts early) | Pro | ✅ ➕ a toolbar button checks the branch against the main branch as you work and explains the answer in a panel, where you can merge; a merge or rebase dialog says up front whether it would conflict, free. Not done: warnings about other people's branches |
 | AI conflict resolution | Paid | ❌ |
 
 ### Remotes and sync
 | Feature | GitKraken | Perseus |
 |---|---|---|
 | Fetch (all), pull, push | Free | ✅ with live progress |
-| Pull variants (ff, ff-only, rebase), default pull type | Free | ✅ fast-forward only / merge / rebase, remembered |
+| Pull variants (ff, ff-only, rebase), default pull type | Free | ✅ fetch, fast-forward if possible, fast-forward only, rebase; the default is remembered |
 | Push options (force-with-lease, tags, set upstream) | Free | ✅ set-upstream, force-with-lease, push all tags |
 | Manage remotes (add/remove/rename) | Free | ✅ |
 | Cancel a running network operation | Free | ✅ kills the whole process tree |
@@ -135,7 +123,7 @@ was tested, not that it matches GitKraken's polish.
 ### Stash, tags, submodules, worktrees, LFS
 | Feature | GitKraken | Perseus |
 |---|---|---|
-| Stash, pop, apply, drop, list in sidebar | Free | ✅ |
+| Stash, pop, apply, drop, list in sidebar | Free | ✅ also only some files, and a click shows what is inside; not single hunks |
 | Create (annotated) tags, push/delete tags | Free | ✅ create (light or annotated), delete, push one tag, delete a tag on the remote |
 | Submodules (add, update, list) | Free | ✅ list with status markers, add from an address or folder, update all, open as a tab |
 | Worktrees (create, open, remove, graph indicator) | Free for public repos only | ✅ ➕ free on private repos; no graph indicator |
@@ -144,12 +132,12 @@ was tested, not that it matches GitKraken's polish.
 ### Identity, authentication, profiles
 | Feature | GitKraken | Perseus |
 |---|---|---|
-| Multiple profiles (name, email, integrations, preferences) | **Pro** | ✅ ➕ free, unlimited |
+| Multiple profiles (name, email, integrations, preferences) | **Pro** | ✅ ➕ free, unlimited; each carries author, sign-ins, keys, tabs, theme and preferences |
 | Per-profile SSH key, offered exclusively | — | ✅ ➕ `IdentitiesOnly` |
-| Per-profile tokens kept in the OS keychain | Account-synced | ✅ ➕ local only, never in files |
-| Profile applied without editing `~/.gitconfig` | Optional sync into it | ✅ ➕ command-line overrides only |
+| Per-profile tokens kept in the OS keychain | Account-synced | ✅ ➕ local only, never in files; on macOS without a prompt after each update |
+| Profile applied without editing `~/.gitconfig` | Optional sync into it | ✅ ➕ command-line overrides; writing it is an option, off by default and undone when turned off |
 | Per-repository profile assignment | not documented | ✅ ➕ URL patterns (`github.com/acme/*`) or pin one repository |
-| OAuth sign-in: GitHub, GitLab (incl. self-managed host) | Free | ✅ device flow, tokens auto-refresh, verified live |
+| OAuth sign-in: GitHub, GitLab (incl. self-managed host) | Free | ✅ GitHub in one click with the code already copied; device flow, tokens auto-refresh, verified live |
 | OAuth / integration: Bitbucket, Azure DevOps | Free | ❌ (paste a token) |
 | GitHub Enterprise / Bitbucket Data Center | Advanced+ | 🟡 GitHub Enterprise host + client id; others ❌ |
 | One-click SSH key generation | Free | ✅ also for signing keys |
@@ -185,81 +173,46 @@ was tested, not that it matches GitKraken's polish.
 ### Productivity and interface
 | Feature | GitKraken | Perseus |
 |---|---|---|
-| Command palette (Ctrl+P: checkout, branch, search, stash, patch…) | Free | ✅ `Ctrl+K`: actions, branches, profiles |
+| Command palette (Ctrl+P: checkout, branch, search, stash, patch…) | Free | ✅ `Ctrl+K` or `Ctrl+P`: actions, branches, profiles |
 | Customizable keyboard shortcuts | Free | ✅ Settings → Keyboard shortcuts: a recorder, conflict check, reset; `?` lists them |
-| Themes, UI zoom, preferences screens | Free | ✅ light / dark / follow system in three palettes (Midnight, Slate, Indigo), zoom 50–200%, and a full Settings page modelled on GitKraken's (General, Profiles, Integrations, UI Customization, Keyboard shortcuts, Activity log, repo-specific) |
-| Integrated terminal | Public repos free | ❌ |
-| Right-click context menus | Free | ✅ graph, sidebar, files; commit and branch menus follow GitKraken's grouping, with a Reset flyout |
+| Themes, UI zoom, preferences screens | Free | ✅ light / dark / follow system in three palettes (Midnight, Slate, Indigo), zoom 50–200%, and a Settings page laid out like GitKraken's |
+| Integrated terminal | Public repos free | ❌ the toolbar's *Terminal* opens the system's own |
+| Right-click context menus | Free | ✅ graph, uncommitted changes, sidebar, files and folders, tabs, repository lists, toolbar |
 | Hover/drag feedback and confirm dialogs | Free | ✅ |
-| Installers and auto-update | Free | 🟡 CI builds unsigned installers (NSIS, dmg, AppImage, deb); no signing, no auto-update |
+| Installers and auto-update | Free | 🟡 installers for the three systems on GitHub Releases, with signed automatic updates; not code-signed or notarized |
 
 ### Security, privacy, footprint
 | Aspect | GitKraken | Perseus |
 |---|---|---|
 | Source available / auditable | Closed | ➕ open |
 | Cost for private repos | Pro seat | ➕ free |
-| Network calls other than your git remotes | Account, sync, AI, telemetry (per their docs) | ➕ none besides the git host and OAuth provider you use; no telemetry |
+| Network calls other than your git remotes | Account, sync, AI, telemetry (per their docs) | ➕ the host and OAuth provider you use, GitHub for updates and pictures (both can be turned off), Gravatar only if turned on; no telemetry |
 | Tokens at rest | Account-synced integrations | ➕ OS keychain only |
 | Webview/IPC hardening | Not documented | ➕ isolation pattern, strict CSP, command allowlist; threat model in `docs/threat-model.md` |
 | Never runs repo-configured diff/textconv programs | not documented | ➕ enforced and tested |
 | Crash reporting | Cloud-based (per their docs) | ➕ local `perseus.log` only, attached by the user if they choose |
 | Runtime | Electron | ➕ Tauri + native Rust core |
-| Platforms | Windows, macOS, Linux | 🟡 Windows built and exercised (63 end-to-end tests); macOS/Linux compile and bundle in CI only |
+| Platforms | Windows, macOS, Linux | 🟡 Windows has the end-to-end tests; macOS is used day to day; Linux only compiles and bundles in CI |
 
 ---
 
 ## 2. What the numbers say
 
-Counting the 112 rows in section 1: Perseus has **79 ✅ or ➕**, **14 🟡** and **19 ❌**
-(the previous version of this document had 74, 16 and 22, the one before 64, 19 and 29; the first had 35, 8 and 66 out of 109).
-Roughly ten of the ❌ rows are deliberately out of scope (Kepler, Insights, Boards, team services,
-cloud patches, the vendor-account features, AI); the rest are real gaps, ranked below. The counts treat
-every row equally, which flatters Perseus on the long tail of small rows and understates what remains in
-the large ones (workspaces, hosting depth, the conflict editor).
+Of the 113 rows in section 1, Perseus has **84 ✅ or ➕**, **11 🟡** and **18 ❌**. About ten of the ❌ rows are out of
+scope on purpose (Kepler, Insights, Boards, team services, cloud patches, AI). Every row counts the same, which flatters
+Perseus on the many small ones and hides how much is left in the big ones (workspaces, hosts, the conflict editor).
 
-## 3. Suggested build order (what is left)
+## 3. What to build next
 
-**Tier 1: noticeable in daily use: done.**
-1. ✅ Syntax highlighting, word-level marks, side-by-side diff and picture diffs.
-2. ✅ Undo for stashes, tags and edits to files (staging, unstaging, discarding).
-3. ✅ Auto-fetch on an interval (it was already in Settings), push tags, push a single tag and delete a tag
-   on the remote (menus on tags; the remote is `origin`, or the repository's own).
-4. ✅ Cherry-pick several commits, add a submodule, Gitflow.
-5. ✅ A graph that scrolls past a few hundred thousand rows (the scroll bar is stretched beyond 8 million px).
-
-What Tier 1 left out on purpose: undoing a push or a fetch (those change another computer), undoing the
-removal of untracked files (git never had them), Gitflow support branches and the bugfix kind, and
-highlighting for languages beyond the built-in list.
-
-**Tier 2: the features people pay GitKraken for**
-6. **In-app pull request review**, more hosts (**Bitbucket**, **Azure DevOps**), Jira/Trello issues.
-7. **Workspaces**: group repositories, fetch them all.
-8. **Per-line conflict picks** with a live output pane; open conflicts in an external merge tool.
-9. **GPG signing**.
-
-**Tier 3: polish and reach**
-10. ~~Customizable shortcuts, zoom, more preferences~~ done; accessibility audit done apart from a screen-reader pass; localisation started (Portuguese).
-11. Code-signed installers, auto-update, macOS and Linux hands-on verification (owner-only items
-    are listed in `docs/releasing.md`).
-12. An integrated terminal. (Deep links, repo maintenance, forks, favorites and tab sets are done.)
-13. Optional AI helpers with a bring-your-own key.
-
-**Probably not worth chasing:** Launchpad, cloud workspaces, team view, Insights, Boards,
-Kepler/agent orchestration. They depend on a vendor account and cloud backend; Perseus's
-local-first, no-account design is a feature.
+The order is in the [roadmap](roadmap.md#what-is-next), so that it is kept in one place.
 
 ## 4. Caveats
 
-- GitKraken facts come from its public docs and pricing page and were **not refreshed** for this
-  update. The pricing page's per-plan check marks did not extract cleanly, so *which tier* some
-  features need is partly inferred; the "Public Repos Only" tags on free are from the page text.
-- GitKraken was never used hands-on. Its 12.x line also moved heavily toward AI-agent workflows,
-  so some rows (agent sessions, Kepler) are about a product direction Perseus does not need to
-  follow.
-- Perseus statuses were taken from the code and the roadmap, plus the test suites (Rust,
-  Vitest, and 63 end-to-end tests against the release build). Pull requests, issues and CI
-  state for GitHub and GitLab are covered by unit tests only; only OAuth sign-in was verified
-  against the real services. macOS and Linux were never run.
+- GitKraken's features come from its public docs, and its pricing page did not extract cleanly, so *which tier* some
+  need is partly inferred.
+- What only paying users of GitKraken get, profiles above all, comes from its documentation and was not tried.
+- Pull requests, issues and CI state for GitHub and GitLab are tested against fake hosts; only signing in was checked
+  against the real ones.
 - Performance figures are Perseus's own measurements on synthetic repositories
   (`docs/performance.md`); there is no like-for-like benchmark against GitKraken.
 

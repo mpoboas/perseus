@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowDownAZ, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, List, ListFilter, ListTree } from "lucide-react";
+import { ArrowDownAZ, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, List, ListFilter, ListTree, Minus, Pencil, Plus, TriangleAlert } from "lucide-react";
 import { type FileNode, buildFileTree, dirPaths } from "./lib/fileTree";
 import { usePref } from "./lib/prefs";
 import { IconButton, Segmented } from "./ui";
@@ -97,10 +97,43 @@ interface ListProps<T extends { path: string }> {
   command: TreeCommand | null;
   /** Renders one file as an `<li>` (a FileRow). */
   renderFile: (item: T, o: { depth: number; nameOnly: boolean }) => ReactNode;
+  /** Right click on a folder, with every file below it. */
+  onDirMenu?: (path: string, files: T[], x: number, y: number) => void;
+  /** Buttons that appear over a folder on hover. */
+  dirActions?: (path: string, files: T[]) => ReactNode;
+}
+
+/** Every file below these nodes. */
+function filesOf<T>(nodes: readonly FileNode<T>[]): T[] {
+  return nodes.flatMap((n) => (n.type === "file" ? [n.item] : filesOf(n.children)));
+}
+
+const DIR_ICONS = [
+  [["M", "R", "C", "T"], Pencil, "st-mod"],
+  [["A", "?"], Plus, "st-add"],
+  [["D"], Minus, "st-del"],
+  [["U"], TriangleAlert, "st-conflict"],
+] as const;
+
+/** What changed below a folder, counted by kind. */
+function DirCounts({ codes }: { codes: string[] }) {
+  return (
+    <span className="dir-counts" title={statusSummary(codes)}>
+      {DIR_ICONS.map(([kinds, Icon, cls]) => {
+        const n = codes.filter((c) => (kinds as readonly string[]).includes(c)).length;
+        return n > 0 ? (
+          <span key={cls} className={cls}>
+            <Icon size={11} strokeWidth={2.4} />
+            {n}
+          </span>
+        ) : null;
+      })}
+    </span>
+  );
 }
 
 /** The `<li>` children of a file list, flat or as folders; the caller supplies the `<ul>`. */
-export function FileListItems<T extends { path: string }>({ items, view, sort, statusOf, command, renderFile }: ListProps<T>) {
+export function FileListItems<T extends { path: string }>({ items, view, sort, statusOf, command, renderFile, onDirMenu, dirActions }: ListProps<T>) {
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const sorted = useMemo(() => sortFiles(items, sort, statusOf), [items, sort, statusOf]);
   const tree = useMemo(
@@ -121,8 +154,19 @@ export function FileListItems<T extends { path: string }>({ items, view, sort, s
     list.map((n) => {
       if (n.type === "file") return renderFile(n.item, { depth, nameOnly: true });
       const open = !closed.has(n.path);
+      const files = filesOf(n.children);
       return (
         <li key={n.path} className="tree-dir">
+          <div
+            className="dir-wrap"
+            onContextMenu={
+              onDirMenu &&
+              ((e) => {
+                e.preventDefault();
+                onDirMenu(n.path, files, e.clientX, e.clientY);
+              })
+            }
+          >
           <button
             className="dir-row"
             style={{ paddingLeft: 8 + depth * 14 }}
@@ -138,8 +182,10 @@ export function FileListItems<T extends { path: string }>({ items, view, sort, s
             {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
             <Folder size={13} />
             <span>{n.name}</span>
-            <span className="side-count">{n.count}</span>
+            <DirCounts codes={files.map(statusOf)} />
           </button>
+          {dirActions?.(n.path, files)}
+          </div>
           {open && <ul>{nodes(n.children, depth + 1)}</ul>}
         </li>
       );

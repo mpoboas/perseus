@@ -29,6 +29,9 @@ pub enum Action {
         message: Option<String>,
         #[serde(default)]
         include_untracked: bool,
+        /// Only these files; everything when empty.
+        #[serde(default)]
+        paths: Vec<String>,
     },
     StashApply {
         index: u32,
@@ -91,6 +94,10 @@ pub enum Action {
         #[serde(default)]
         untracked: bool,
     },
+    /// Adds a line to the `.gitignore` at the top of the repository.
+    Ignore {
+        pattern: String,
+    },
     /// Stage, unstage or discard chosen hunks or lines of one file.
     Patch {
         path: String,
@@ -131,6 +138,7 @@ pub fn run(git: &Git, action: &Action) -> Result<()> {
         Action::StashPush {
             message,
             include_untracked,
+            paths,
         } => {
             let mut args = vec!["stash", "push"];
             if *include_untracked {
@@ -144,7 +152,15 @@ pub fn run(git: &Git, action: &Action) -> Result<()> {
             }
             // `git stash --include-untracked` runs its own pathspec commands internally, and
             // literal-pathspec mode (our default) makes them match nothing, so untracked files
-            // would silently be left out. This command takes no pathspec from the user.
+            // would silently be left out. The files the user chose are marked literal one by one.
+            let only: Vec<String> = paths
+                .iter()
+                .map(|p| validate::rel_path(p).map(|p| format!(":(top,literal){p}")))
+                .collect::<Result<_>>()?;
+            if !only.is_empty() {
+                args.push("--");
+                args.extend(only.iter().map(String::as_str));
+            }
             git.clone()
                 .with_env("GIT_LITERAL_PATHSPECS", "0")
                 .output(args)?;
@@ -261,6 +277,7 @@ pub fn run(git: &Git, action: &Action) -> Result<()> {
                 )?;
             }
         }
+        Action::Ignore { pattern } => ignore(git, pattern)?,
         Action::Patch { path, mode, hunks } => patch::apply_selection(git, path, *mode, hunks)?,
         Action::RemoteAdd { name, url } => {
             git.output([
@@ -293,20 +310,55 @@ pub fn run(git: &Git, action: &Action) -> Result<()> {
     Ok(())
 }
 
+/// Appends one pattern to the top-level `.gitignore`, unless it is already there.
+fn ignore(git: &Git, pattern: &str) -> Result<()> {
+    if pattern.trim().is_empty() || pattern.contains(['\0', '\n', '\r']) {
+        return Err(AppError::Git("invalid ignore pattern".into()));
+    }
+    let file = git.root().join(".gitignore");
+    let failed = |e: std::io::Error| AppError::Git(format!("could not update .gitignore: {e}"));
+    // Never through a link: a repository could point it at a file outside itself.
+    if std::fs::symlink_metadata(&file).is_ok_and(|m| !m.is_file()) {
+        return Err(AppError::Git(".gitignore is not a regular file".into()));
+    }
+    let old = match std::fs::read(&file) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(failed(e)),
+    };
+    let crlf = old.windows(2).any(|w| w == b"\r\n");
+    let same = |l: &[u8]| l.strip_suffix(b"\r").unwrap_or(l) == pattern.as_bytes();
+    if old.split(|b| *b == b'\n').any(same) {
+        return Ok(());
+    }
+    let eol: &[u8] = if crlf { b"\r\n" } else { b"\n" };
+    let mut new = old;
+    if new.last().is_some_and(|b| *b != b'\n') {
+        new.extend_from_slice(eol);
+    }
+    new.extend_from_slice(pattern.as_bytes());
+    new.extend_from_slice(eol);
+    std::fs::write(&file, new).map_err(failed)
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct StashEntry {
     pub index: u32,
+    /// The commit that holds the stashed changes.
+    pub oid: String,
     pub message: String,
     /// Unix seconds.
     pub time: i64,
 }
 
 pub fn list_stashes(git: &Git) -> Result<Vec<StashEntry>> {
-    let out = git.output(["stash", "list", "--format=%gd%x00%gs%x00%ct"])?;
+    let out = git.output(["stash", "list", "--format=%gd%x00%gs%x00%ct%x00%H"])?;
     let mut entries = Vec::new();
     for line in String::from_utf8_lossy(&out).lines() {
         let mut f = line.split('\0');
-        let (Some(sel), Some(msg), Some(time)) = (f.next(), f.next(), f.next()) else {
+        let (Some(sel), Some(msg), Some(time), Some(oid)) =
+            (f.next(), f.next(), f.next(), f.next())
+        else {
             continue;
         };
         let Some(index) = sel
@@ -318,6 +370,7 @@ pub fn list_stashes(git: &Git) -> Result<Vec<StashEntry>> {
         };
         entries.push(StashEntry {
             index,
+            oid: oid.to_string(),
             message: msg.to_string(),
             time: time.parse().unwrap_or(0),
         });
@@ -393,6 +446,7 @@ mod tests {
             &Action::StashPush {
                 message: Some("wip: my change".into()),
                 include_untracked: true,
+                paths: vec![],
             },
         )
         .unwrap();
@@ -431,11 +485,65 @@ mod tests {
             &Action::StashPush {
                 message: None,
                 include_untracked: false,
+                paths: vec![],
             },
         )
         .unwrap();
         run(&git, &Action::StashDrop { index: 0 }).unwrap();
         assert!(list_stashes(&git).unwrap().is_empty());
+    }
+
+    #[test]
+    fn stashing_chosen_files_leaves_the_others_alone() {
+        let (_d, git) = init_repo();
+        commit_file(&git, "a.txt", "a\n", "a");
+        commit_file(&git, "b.txt", "b\n", "b");
+        for f in ["a.txt", "b.txt", "new[1].txt", "new1.txt"] {
+            std::fs::write(git.root().join(f), "changed\n").unwrap();
+        }
+        run(
+            &git,
+            &Action::StashPush {
+                message: None,
+                include_untracked: true,
+                paths: vec!["a.txt".into(), "new[1].txt".into()],
+            },
+        )
+        .unwrap();
+        let read = |f: &str| std::fs::read_to_string(git.root().join(f)).ok();
+        assert_eq!(read("a.txt").as_deref(), Some("a\n"));
+        assert_eq!(read("b.txt").as_deref(), Some("changed\n"));
+        assert_eq!(read("new[1].txt"), None);
+        assert_eq!(read("new1.txt").as_deref(), Some("changed\n"));
+        let list = list_stashes(&git).unwrap();
+        assert_eq!(list[0].oid, rev_parse(&git, "stash@{0}"));
+    }
+
+    #[test]
+    fn ignoring_adds_a_line_once_and_keeps_the_file_as_it_was() {
+        let (_d, git) = init_repo();
+        let file = git.root().join(".gitignore");
+        let add = |p: &str| run(&git, &Action::Ignore { pattern: p.into() });
+        add("*.log").unwrap();
+        add("*.log").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "*.log\n");
+        std::fs::write(&file, "a\r\nb").unwrap();
+        add("/dist/").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "a\r\nb\r\n/dist/\r\n"
+        );
+        assert!(add("").is_err());
+        assert!(add("a\n!b").is_err());
+        #[cfg(unix)]
+        {
+            let outside = git.root().join("elsewhere");
+            std::fs::write(&outside, "x\n").unwrap();
+            std::fs::remove_file(&file).unwrap();
+            std::os::unix::fs::symlink(&outside, &file).unwrap();
+            assert!(add("y").is_err(), "a linked .gitignore is left alone");
+            assert_eq!(std::fs::read_to_string(&outside).unwrap(), "x\n");
+        }
     }
 
     #[test]
@@ -874,6 +982,7 @@ mod tests {
             Action::StashPush {
                 message: Some("a\0b".into()),
                 include_untracked: false,
+                paths: vec![],
             },
         ];
         for a in &bad {
