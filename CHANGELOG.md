@@ -2,6 +2,19 @@
 
 Commit subjects are the detailed changelog (`git log --format=%s`); this file is the summary for each release.
 
+## Unreleased
+
+- The clone and create windows are laid out properly again: the list of sources had its icons and names on top of
+  each other. Names sit beside their fields, the folder is filled in from where your repositories already are,
+  the window keeps its size between sources, and the clone window is translated.
+- Choosing a repository of your account works as in GitKraken: one field that opens the list under it, searches as you
+  type and shows what you chose. *Full path* lets you give the folder another name.
+- The clone window no longer offers to fork. Forking the open repository stays in the sidebar and the palette.
+- Clone only part of a repository: *Shallow clone* (one branch, by number of commits or since a date) and *Sparse
+  checkout* (only the files and folders you list).
+- Repositories cloned with a limited history, here or with `git clone --depth`, now show their graph. Before, it failed
+  with "An object with id … could not be found".
+
 ## 0.4.0: hovering, clicking and a window that remembers
 
 **Hovering and clicking, in the whole window**

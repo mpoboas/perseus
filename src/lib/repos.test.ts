@@ -115,10 +115,10 @@ describe("account repositories", () => {
     web_url: "",
   });
 
-  it("groups repositories under their owner, keeping the host's order", () => {
-    const groups = groupByOwner([remote("acme/a"), remote("me/b"), remote("acme/c"), remote("team/sub/d")]);
+  it("groups repositories by name under their owner, the owners in the host's order", () => {
+    const groups = groupByOwner([remote("acme/c"), remote("me/b"), remote("acme/A"), remote("team/sub/d")]);
     expect(groups.map((g) => g.owner)).toEqual(["acme", "me", "team/sub"]);
-    expect(groups[0].repos.map((r) => r.name)).toEqual(["a", "c"]);
+    expect(groups[0].repos.map((r) => r.name)).toEqual(["A", "c"]);
     expect(groupByOwner([])).toEqual([]);
   });
 

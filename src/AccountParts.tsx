@@ -1,7 +1,9 @@
 import { type ComponentType, useEffect, useId } from "react";
-import { Cat, Server, Triangle } from "lucide-react";
+import { Server } from "lucide-react";
 import { type ChosenFolder, chooseFolder, type HostAccount } from "./ipc";
+import { useT } from "./i18n";
 import { Button } from "./ui";
+import { GitHubMark, GitLabMark } from "./ui/icons";
 
 type IconType = ComponentType<{ size?: number; className?: string }>;
 
@@ -19,7 +21,7 @@ export function hostLabel(host: string): string {
 }
 
 export function hostIcon(account: Pick<HostAccount, "kind">): IconType {
-  return account.kind === "git_hub" ? Cat : account.kind === "git_lab" ? Triangle : Server;
+  return account.kind === "git_hub" ? GitHubMark : account.kind === "git_lab" ? GitLabMark : Server;
 }
 
 /** One entry per host the profile can use, after the fixed ones ("Clone with URL", "Local only"). */
@@ -29,18 +31,19 @@ export function hostSources(accounts: HostAccount[]): Source[] {
 
 /** The list down the left of the clone and create dialogs: where the repository comes from or goes to. */
 export function SourceRail({ sources, active, onSelect }: { sources: Source[]; active: string; onSelect: (id: string) => void }) {
+  const t = useT();
   return (
-    <nav className="rail" role="tablist" aria-orientation="vertical" aria-label="Source">
+    <nav className="source-rail" role="tablist" aria-orientation="vertical" aria-label={t("clone.source")}>
       {sources.map((s) => (
         <button
           key={s.id}
           role="tab"
           aria-selected={s.id === active}
-          className={s.id === active ? "rail-item active" : "rail-item"}
+          className={s.id === active ? "source-item active" : "source-item"}
           onClick={() => onSelect(s.id)}
           type="button"
         >
-          <s.icon size={16} className="rail-icon" />
+          <s.icon size={16} className="source-icon" />
           <span>{s.label}</span>
         </button>
       ))}
@@ -53,6 +56,7 @@ export function SourceRail({ sources, active, onSelect }: { sources: Source[]; a
  * Only the native dialog can name a folder, so what the field shows is what will be used.
  */
 export function FolderField({ label, folder, onChange }: { label: string; folder: ChosenFolder | null; onChange: (f: ChosenFolder) => void }) {
+  const t = useT();
   const id = useId();
   useEffect(() => {
     if (folder) return;
@@ -74,9 +78,9 @@ export function FolderField({ label, folder, onChange }: { label: string; folder
     <div className="field">
       <label htmlFor={id}>{label}</label>
       <div className="field-row">
-        <input id={id} className="input" readOnly value={folder?.path ?? ""} placeholder="Choose a folder…" onClick={browse} />
+        <input id={id} className="input" readOnly value={folder?.path ?? ""} placeholder={t("clone.chooseFolder")} onClick={browse} />
         <Button type="button" onClick={browse}>
-          Browse
+          {t("repos.browse")}
         </Button>
       </div>
     </div>

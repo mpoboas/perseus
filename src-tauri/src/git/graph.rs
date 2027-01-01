@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gix::ObjectId;
@@ -139,6 +139,52 @@ fn read_row(
     })
 }
 
+/// The commits where a shallow clone ends: they name parents that are not in this repository.
+pub fn shallow_ends(repo: &gix::Repository) -> Result<HashSet<ObjectId>> {
+    Ok(repo
+        .shallow_commits()
+        .map_err(AppError::git)?
+        .map(|commits| commits.iter().copied().collect())
+        .unwrap_or_default())
+}
+
+/// The object store as git sees it in a shallow clone: the commits it ends at have no parents.
+struct Grafted<F> {
+    objects: F,
+    ends: HashSet<ObjectId>,
+}
+
+impl<F: gix::objs::Find> gix::objs::Find for Grafted<F> {
+    fn try_find<'a>(
+        &self,
+        id: &gix::oid,
+        buffer: &'a mut Vec<u8>,
+    ) -> gix::Result<Option<gix::objs::Data<'a>>> {
+        if !self.ends.contains(id) {
+            return self.objects.try_find(id, buffer);
+        }
+        let Some(found) = self.objects.try_find(id, buffer)? else {
+            return Ok(None);
+        };
+        let (kind, object_hash) = (found.kind, found.object_hash);
+        // The headers end at the first empty line; "parent" in the message stays.
+        let mut kept = Vec::with_capacity(found.data.len());
+        let mut in_headers = true;
+        for line in found.data.split_inclusive(|b| *b == b'\n') {
+            in_headers &= line != b"\n";
+            if !(in_headers && line.starts_with(b"parent ")) {
+                kept.extend_from_slice(line);
+            }
+        }
+        *buffer = kept;
+        Ok(Some(gix::objs::Data {
+            kind,
+            object_hash,
+            data: buffer,
+        }))
+    }
+}
+
 /// Walks all history in `git log --topo-order --all` order, calling `emit` with
 /// batches of up to `chunk_size` rows. `emit` returns `false` to stop early (e.g.
 /// the webview went away). The walk also stops when `cancel` is set.
@@ -171,8 +217,18 @@ pub fn walk_commits_filtered(
         });
     }
 
-    let graph = repo.commit_graph_if_enabled().map_err(AppError::git)?;
-    let walk = Builder::from_iters(repo.objects.clone(), tips, None::<Vec<ObjectId>>)
+    let ends = shallow_ends(repo)?;
+    // The commit-graph file knows the real parents, so it is no use to a shallow clone.
+    let graph = if ends.is_empty() {
+        repo.commit_graph_if_enabled().map_err(AppError::git)?
+    } else {
+        None
+    };
+    let objects = Grafted {
+        objects: repo.objects.clone(),
+        ends,
+    };
+    let walk = Builder::from_iters(objects, tips, None::<Vec<ObjectId>>)
         .sorting(Sorting::TopoOrder)
         .with_commit_graph(graph)
         .build()

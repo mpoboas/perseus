@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -21,11 +20,10 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::error::{AppError, Result};
 use crate::git::cli::{Git, GitOverrides};
-use crate::git::clone;
+use crate::git::clone::{self, CloneOptions};
 use crate::git::repo::RepoInfo;
 use crate::hosting::{
-    Client, Fork, Kind, Namespace, NewFork, NewRepo, RemoteRepo, RepoRef, detect_kind,
-    valid_repo_name,
+    Client, Kind, Namespace, NewRepo, RemoteRepo, RepoRef, detect_kind, valid_repo_name,
 };
 use crate::ipc::channels::AppState;
 use crate::ipc::commands::blocking;
@@ -93,15 +91,37 @@ pub struct ChosenFolder {
     pub path: String,
 }
 
-/// Asks for a folder in a native dialog (`pick`), or offers the one used last without asking.
+/// The folder most of the known repositories are in: where the next one probably goes too.
+fn usual_parent(paths: impl IntoIterator<Item = String>) -> Option<PathBuf> {
+    let mut counts: Vec<(PathBuf, usize)> = Vec::new();
+    for path in paths {
+        let Some(parent) = Path::new(&path).parent().filter(|p| p.is_dir()) else {
+            continue;
+        };
+        match counts.iter_mut().find(|(p, _)| p == parent) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((parent.to_path_buf(), 1)),
+        }
+    }
+    // The first of equals: the paths come newest first.
+    counts.reverse();
+    counts.into_iter().max_by_key(|(_, n)| *n).map(|(p, _)| p)
+}
+
+/// Asks for a folder in a native dialog (`pick`), or offers one without asking: the one used last,
+/// else the one most recent repositories are in.
 /// The answer is a number the other commands in this module accept, and the path to show.
 #[tauri::command]
 pub async fn choose_folder(
     app: AppHandle,
     folders: State<'_, Folders>,
+    recents: State<'_, RecentStore>,
     pick: bool,
 ) -> Result<Option<ChosenFolder>> {
-    let last = folders.last();
+    let last = folders.last().or_else(|| {
+        let known = recents.list().unwrap_or_default();
+        usual_parent(known.into_iter().filter(|r| r.exists).map(|r| r.path))
+    });
     let dir = if pick {
         let start = last.clone();
         let picked = tauri::async_runtime::spawn_blocking(move || {
@@ -298,22 +318,7 @@ fn end_op(state: &AppState, op_id: u32, flag: &Arc<AtomicBool>) {
     }
 }
 
-/// A new fork may take a moment before the host lets anyone clone it.
-const FORK_ATTEMPTS: u32 = 10;
-const FORK_WAIT: Duration = Duration::from_secs(2);
-
-fn wait_or_cancel(cancel: &AtomicBool, total: Duration) {
-    let step = Duration::from_millis(100);
-    let mut waited = Duration::ZERO;
-    while waited < total && !cancel.load(Ordering::Relaxed) {
-        std::thread::sleep(step);
-        waited += step;
-    }
-}
-
-/// Clones `full_name` from `host` into the chosen folder. With `fork` the repository is forked to
-/// the signed-in account (or the owner named there) first, the fork is cloned, and the original is
-/// kept as the remote `upstream`.
+/// Clones `full_name` from `host` into the chosen folder.
 // Every argument is injected application state or a value from the webview.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
@@ -325,7 +330,7 @@ pub async fn clone_from_host(
     folders: State<'_, Folders>,
     host: String,
     full_name: String,
-    fork: Option<NewFork>,
+    options: CloneOptions,
     folder: u32,
     op_id: u32,
     on_progress: Channel<String>,
@@ -337,47 +342,12 @@ pub async fn clone_from_host(
 
     let record = with_host(&hosting, &profiles, &host, &path, |c| c.get_repository()).await;
     let outcome = async {
-        let original = record?;
-        let (url, forked) = match fork {
-            Some(options) => {
-                let _ = on_progress.send(format!("Forking {path}…"));
-                let made: Fork =
-                    with_host(&hosting, &profiles, &host, &path, move |c| c.fork(&options)).await?;
-                (made.https_url, true)
-            }
-            None => (original.https_url.clone(), false),
-        };
+        let url = record?.https_url;
         let flag = Arc::clone(&cancel);
-        let progress = on_progress.clone();
-        let upstream = forked.then(|| original.https_url.clone());
         let target = blocking(move || {
-            let mut attempt = 0;
-            let target = loop {
-                match clone::clone_into(&parent, &url, overrides.clone(), &flag, |l| {
-                    let _ = progress.send(l.to_string());
-                }) {
-                    Ok(t) => break t,
-                    Err(_)
-                        if forked && attempt < FORK_ATTEMPTS && !flag.load(Ordering::Relaxed) =>
-                    {
-                        attempt += 1;
-                        let _ = progress.send("Waiting for the host to finish the fork…".into());
-                        wait_or_cancel(&flag, FORK_WAIT);
-                    }
-                    Err(e) => return Err(e),
-                }
-            };
-            if let Some(original) = upstream {
-                // The fork is `origin`; the project it came from is `upstream`.
-                let _ = Git::new(&target).output([
-                    "remote",
-                    "add",
-                    "upstream",
-                    "--",
-                    original.as_str(),
-                ]);
-            }
-            Ok(target)
+            clone::clone_into(&parent, &url, &options, overrides, &flag, |l| {
+                let _ = on_progress.send(l.to_string());
+            })
         })
         .await?;
         let info = state.repos.open(&target)?;

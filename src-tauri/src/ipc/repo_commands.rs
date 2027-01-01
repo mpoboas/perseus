@@ -11,7 +11,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::error::{AppError, Result};
 use crate::git::cli::GitOverrides;
-use crate::git::clone;
+use crate::git::clone::{self, CloneOptions};
 use crate::git::repo::{RepoId, RepoInfo};
 use crate::git::validate;
 use crate::ipc::account_commands::Folders;
@@ -58,6 +58,7 @@ pub async fn clone_repo(
     recents: State<'_, RecentStore>,
     folders: State<'_, Folders>,
     url: String,
+    options: CloneOptions,
     folder: u32,
     op_id: u32,
     on_progress: Channel<String>,
@@ -75,7 +76,7 @@ pub async fn clone_repo(
         .insert(op_id, Arc::clone(&cancel));
     let flag = Arc::clone(&cancel);
     let result = blocking(move || {
-        clone::clone_into(&parent, &url, overrides, &flag, |line| {
+        clone::clone_into(&parent, &url, &options, overrides, &flag, |line| {
             let _ = on_progress.send(line.to_string());
         })
     })

@@ -52,7 +52,9 @@ export function Dialog({
     target?.focus();
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dismissible) {
+      // Escape in an open list closes the list; the dialog takes the next one.
+      const listOpen = document.activeElement?.matches('[role="combobox"][aria-expanded="true"]');
+      if (e.key === "Escape" && dismissible && !listOpen) {
         e.stopPropagation();
         closeRef.current();
       } else if (e.key === "Tab" && el) {

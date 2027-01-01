@@ -648,16 +648,31 @@ export interface ChosenFolder {
 /** Asks for a folder in a native dialog (`pick`), or offers the one used last without asking (null when there is none). */
 export const chooseFolder = (pick: boolean) => invoke<ChosenFolder | null>("choose_folder", { pick });
 
+/** How to clone; an empty object is a complete clone in a folder named after the repository. */
+export interface CloneOptions {
+  /** The folder to make, instead of one named after the repository. */
+  name?: string;
+  /** Instead of the host's default branch. */
+  branch?: string;
+  /** Only this many commits. Not together with `since`. */
+  depth?: number;
+  /** Only commits since this day, `YYYY-MM-DD`. */
+  since?: string;
+  /** Only these files and folders in the working folder, besides the files at the top. */
+  paths?: string[];
+}
+
 /** Clones into the chosen folder; `cancelGitOp(opId)` stops it. */
 export function cloneRepo(
   url: string,
+  options: CloneOptions,
   folder: number,
   opId: number,
   onProgress: (line: string) => void,
 ): Promise<RepoInfo> {
   const channel = new Channel<string>();
   channel.onmessage = onProgress;
-  return invoke<RepoInfo>("clone_repo", { url, folder, opId, onProgress: channel });
+  return invoke<RepoInfo>("clone_repo", { url, options, folder, opId, onProgress: channel });
 }
 
 // ---- The signed-in account: browse, clone (or fork and clone), create and publish ----
@@ -696,18 +711,18 @@ export interface Namespace {
 
 export const listNamespaces = (host: string) => invoke<Namespace[]>("list_namespaces", { host });
 
-/** Forks `fullName` first when `fork` is given (empty fields mean "my account, same name") and clones the fork, keeping the original as `upstream`. */
+/** Clones a repository the account can see. */
 export function cloneFromHost(
   host: string,
   fullName: string,
-  fork: { name: string | null; namespace: string | null } | null,
+  options: CloneOptions,
   folder: number,
   opId: number,
   onProgress: (line: string) => void,
 ): Promise<RepoInfo> {
   const channel = new Channel<string>();
   channel.onmessage = onProgress;
-  return invoke<RepoInfo>("clone_from_host", { host, fullName, fork, folder, opId, onProgress: channel });
+  return invoke<RepoInfo>("clone_from_host", { host, fullName, options, folder, opId, onProgress: channel });
 }
 
 export interface CreateRequest {

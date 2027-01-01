@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+use serde::Deserialize;
+
 use crate::error::{AppError, Result};
 use crate::git::cli::{Git, GitOverrides};
 use crate::git::validate;
@@ -28,17 +30,132 @@ pub fn folder_name(url: &str) -> String {
     }
 }
 
+/// What to leave out of a clone. The default is a plain, complete one.
+///
+/// There is no field for flags of the user's own: several of `git clone`'s run programs
+/// (`--upload-pack`, `-c core.sshCommand=…`), and this comes from the webview.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct CloneOptions {
+    /// The folder to make, instead of one named after the repository.
+    pub name: Option<String>,
+    /// The branch to check out, instead of the host's default.
+    pub branch: Option<String>,
+    /// Only this many commits of that branch.
+    pub depth: Option<u32>,
+    /// Only the commits of that branch since this day (`YYYY-MM-DD`).
+    pub since: Option<String>,
+    /// Only these files and folders in the working folder, besides the files at the top. An empty
+    /// list keeps just those.
+    pub paths: Option<Vec<String>>,
+}
+
+const MAX_SPARSE_PATHS: usize = 1000;
+
+/// `YYYY-MM-DD`, for a day that exists. Git itself takes anything and guesses.
+fn day(text: &str) -> Result<&str> {
+    let bad = || AppError::Git("enter the date as YYYY-MM-DD".into());
+    let shape = text.len() == 10
+        && text.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        });
+    if !shape {
+        return Err(bad());
+    }
+    let part = |r: std::ops::Range<usize>| text[r].parse::<u32>().map_err(|_| bad());
+    let (year, month, day) = (part(0..4)?, part(5..7)?, part(8..10)?);
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    };
+    if year >= 1970 && (1..=days).contains(&day) {
+        Ok(text)
+    } else {
+        Err(bad())
+    }
+}
+
+/// The sparse-checkout patterns for `paths`: the files at the top, and what was asked for. Each
+/// path is taken literally, so `*` in a name is not a wildcard.
+fn sparse_patterns(paths: &[String]) -> Result<Vec<String>> {
+    if paths.len() > MAX_SPARSE_PATHS {
+        return Err(AppError::Git(format!(
+            "at most {MAX_SPARSE_PATHS} paths can be chosen"
+        )));
+    }
+    let mut patterns = vec!["/*".to_string(), "!/*/".to_string()];
+    for path in paths {
+        let path = path.trim().replace('\\', "/");
+        let path = path.trim_start_matches("./").trim_matches('/');
+        if path.is_empty() {
+            continue;
+        }
+        if path.chars().any(char::is_control) {
+            return Err(AppError::Git("a path to include is not valid".into()));
+        }
+        validate::rel_path(path)?;
+        let mut pattern = String::from("/");
+        for c in path.chars() {
+            if matches!(c, '*' | '?' | '[') {
+                pattern.push('\\');
+            }
+            pattern.push(c);
+        }
+        patterns.push(pattern);
+    }
+    Ok(patterns)
+}
+
+impl CloneOptions {
+    /// The arguments for `git clone`, every value checked.
+    fn args(&self) -> Result<Vec<String>> {
+        let mut args = Vec::new();
+        if let Some(branch) = &self.branch {
+            args.push(format!("--branch={}", validate::ref_name(branch)?));
+        }
+        match (self.depth, &self.since) {
+            (Some(_), Some(_)) => {
+                return Err(AppError::Git(
+                    "limit the history by depth or by date, not both".into(),
+                ));
+            }
+            (Some(0), None) => {
+                return Err(AppError::Git("the depth must be at least 1".into()));
+            }
+            (Some(depth), None) => args.push(format!("--depth={depth}")),
+            (None, Some(since)) => args.push(format!("--shallow-since={}", day(since)?)),
+            (None, None) => {}
+        }
+        if self.paths.is_some() {
+            args.push("--sparse".into());
+        }
+        Ok(args)
+    }
+}
+
 /// Clones `url` into `parent/<name>`, reporting git's progress lines. The destination must not
 /// exist yet (or be empty), so a clone can never overwrite anything.
 pub fn clone_into(
     parent: &Path,
     url: &str,
+    options: &CloneOptions,
     overrides: GitOverrides,
     cancel: &AtomicBool,
-    on_line: impl FnMut(&str),
+    mut on_line: impl FnMut(&str),
 ) -> Result<PathBuf> {
     let url = validate::remote_url(url)?;
-    let target = parent.join(folder_name(url));
+    let mut args = vec!["clone".to_string(), "--progress".to_string()];
+    args.extend(options.args()?);
+    let patterns = options.paths.as_deref().map(sparse_patterns).transpose()?;
+    let target = parent.join(match &options.name {
+        Some(name) => local_folder_name(name)?,
+        None => folder_name(url),
+    });
     if target.exists()
         && std::fs::read_dir(&target)
             .map_err(AppError::git)?
@@ -53,12 +170,21 @@ pub fn clone_into(
     let target_arg = target
         .to_str()
         .ok_or_else(|| AppError::Git("the destination path is not valid text".into()))?;
-    let git = Git::new(parent).with_overrides(overrides);
-    let result = git.stream_cancellable(
-        ["clone", "--progress", "--", url, target_arg],
-        on_line,
-        cancel,
-    );
+    args.extend(["--".to_string(), url.to_string(), target_arg.to_string()]);
+    let result = Git::new(parent)
+        .with_overrides(overrides.clone())
+        .stream_cancellable(&args, &mut on_line, cancel)
+        .and_then(|_| match &patterns {
+            // `--sparse` checked out the files at the top; this brings the rest that was asked for.
+            Some(patterns) if patterns.len() > 2 => {
+                let mut set = vec!["sparse-checkout", "set", "--no-cone"];
+                set.extend(patterns.iter().map(String::as_str));
+                Git::new(&target)
+                    .with_overrides(overrides)
+                    .stream_cancellable(set, &mut on_line, cancel)
+            }
+            _ => Ok(Default::default()),
+        });
     if let Err(e) = result {
         // A failed or cancelled clone leaves a half-written folder; remove only what we made.
         let _ = std::fs::remove_dir_all(&target);
@@ -415,6 +541,7 @@ mod tests {
         let target = clone_into(
             parent.path(),
             &url,
+            &CloneOptions::default(),
             GitOverrides::default(),
             &AtomicBool::new(false),
             |l| lines.push(l.to_string()),
@@ -426,6 +553,7 @@ mod tests {
         let again = clone_into(
             parent.path(),
             &url,
+            &CloneOptions::default(),
             GitOverrides::default(),
             &AtomicBool::new(false),
             |_| {},
@@ -437,6 +565,142 @@ mod tests {
         );
     }
 
+    /// A bare repository with three commits, folders and a second branch. As a `file://` address:
+    /// git ignores the limits for a plain path.
+    fn bare_with_folders() -> (tempfile::TempDir, String) {
+        let (_d, git) = init_repo();
+        for dir in ["src/deep", "docs", "other"] {
+            std::fs::create_dir_all(git.root().join(dir)).unwrap();
+        }
+        commit_file(&git, "README.md", "hi\n", "first");
+        commit_file(&git, "src/deep/a.rs", "a\n", "second");
+        commit_file(&git, "docs/b.md", "b\n", "third");
+        commit_file(&git, "docs/c.md", "c\n", "fourth");
+        commit_file(&git, "other/d.txt", "d\n", "fifth");
+        git.output(["branch", "topic", "HEAD~1"]).unwrap();
+        let bare = tempfile::tempdir().unwrap();
+        let at = bare.path().to_str().unwrap().replace('\\', "/");
+        Git::new(bare.path())
+            .output(["init", "-q", "--bare", "-b", "main"])
+            .unwrap();
+        git.output(["push", "-q", at.as_str(), "HEAD:refs/heads/main", "topic"])
+            .unwrap();
+        let url = format!("file://{}{at}", if at.starts_with('/') { "" } else { "/" });
+        (bare, url)
+    }
+
+    fn clone_with(url: &str, options: CloneOptions) -> Result<(tempfile::TempDir, PathBuf)> {
+        let parent = tempfile::tempdir().unwrap();
+        let none = GitOverrides::default();
+        let never = AtomicBool::new(false);
+        clone_into(parent.path(), url, &options, none, &never, |_| {}).map(|t| (parent, t))
+    }
+
+    /// The commits the graph shows for a clone.
+    fn graph_of(target: &Path) -> Vec<String> {
+        let repo = gix::open(target).unwrap();
+        let mut seen = Vec::new();
+        let never = AtomicBool::new(false);
+        crate::git::graph::walk_commits(&repo, 100, &never, |rows| {
+            seen.extend(rows.into_iter().map(|r| r.summary));
+            true
+        })
+        .unwrap();
+        seen
+    }
+
+    #[test]
+    fn a_shallow_clone_has_the_commits_asked_for_and_the_graph_reads_it() {
+        let (_bare, url) = bare_with_folders();
+        let options = CloneOptions {
+            branch: Some("topic".into()),
+            depth: Some(2),
+            ..Default::default()
+        };
+        let (_p, target) = clone_with(&url, options).unwrap();
+        assert_eq!(graph_of(&target), ["fourth", "third"]);
+        let repo = gix::open(&target).unwrap();
+        let last = Git::new(&target).output(["rev-parse", "HEAD~1"]).unwrap();
+        let last = String::from_utf8_lossy(&last).trim().to_string();
+        let detail = crate::git::detail::commit_detail(&repo, &last).unwrap();
+        assert!(detail.parents.is_empty(), "no link to a missing commit");
+
+        let options = CloneOptions {
+            since: Some("1990-01-01".into()),
+            ..Default::default()
+        };
+        let (_p, target) = clone_with(&url, options).unwrap();
+        assert_eq!(graph_of(&target).len(), 5);
+    }
+
+    #[test]
+    fn a_sparse_clone_checks_out_only_the_paths_and_the_files_at_the_top() {
+        let (_bare, url) = bare_with_folders();
+        let options = CloneOptions {
+            paths: Some(vec!["src/".into(), "".into(), " /docs/b.md ".into()]),
+            ..Default::default()
+        };
+        let (_p, target) = clone_with(&url, options).unwrap();
+        for there in ["README.md", "src/deep/a.rs", "docs/b.md"] {
+            assert!(target.join(there).exists(), "{there} is missing");
+        }
+        for left_out in ["docs/c.md", "other"] {
+            assert!(!target.join(left_out).exists(), "{left_out} is there");
+        }
+        let git = Git::new(&target);
+        let status = git.output(["status", "--porcelain"]).unwrap();
+        assert!(status.is_empty(), "nothing counts as deleted");
+        // What was left out is still in the history.
+        assert_eq!(git.output(["show", "HEAD:other/d.txt"]).unwrap(), b"d\n");
+        assert_eq!(graph_of(&target).len(), 5);
+
+        let options = CloneOptions {
+            paths: Some(Vec::new()),
+            ..Default::default()
+        };
+        let (_p, target) = clone_with(&url, options).unwrap();
+        assert!(target.join("README.md").exists());
+        assert!(!target.join("src").exists());
+    }
+
+    #[test]
+    fn a_clone_goes_into_the_folder_named_for_it() {
+        let (_bare, url) = bare_with_commit();
+        let options = CloneOptions {
+            name: Some("My copy".into()),
+            ..Default::default()
+        };
+        let (parent, target) = clone_with(&url, options).unwrap();
+        assert_eq!(target, parent.path().join("My copy"));
+        assert!(target.join("a.txt").exists());
+    }
+
+    #[test]
+    fn options_that_make_no_sense_are_refused_before_git_runs() {
+        let (_bare, url) = bare_with_commit();
+        let on = |f: fn(&mut CloneOptions)| {
+            let mut o = CloneOptions::default();
+            f(&mut o);
+            o
+        };
+        for bad in [
+            on(|o| o.branch = Some("--upload-pack=evil".into())),
+            on(|o| o.depth = Some(0)),
+            on(|o| o.name = Some("../outside".into())),
+            on(|o| o.name = Some("-c".into())),
+            on(|o| o.since = Some("yesterday".into())),
+            on(|o| o.since = Some("2026-02-30".into())),
+            on(|o| o.since = Some("2026-13-01".into())),
+            on(|o| (o.depth, o.since) = (Some(1), Some("2026-01-01".into()))),
+            on(|o| o.paths = Some(vec!["../outside".into()])),
+            on(|o| o.paths = Some(vec!["a\nb".into()])),
+        ] {
+            assert!(clone_with(&url, bad.clone()).is_err(), "{bad:?} accepted");
+        }
+        assert!(day("2024-02-29").is_ok());
+        assert_eq!(sparse_patterns(&["a*b".into()]).unwrap()[2], "/a\\*b");
+    }
+
     #[test]
     fn a_failed_clone_leaves_no_folder_behind() {
         let parent = tempfile::tempdir().unwrap();
@@ -444,6 +708,7 @@ mod tests {
         let err = clone_into(
             parent.path(),
             missing.to_str().unwrap(),
+            &CloneOptions::default(),
             GitOverrides::default(),
             &AtomicBool::new(false),
             |_| {},
@@ -464,6 +729,7 @@ mod tests {
             let r = clone_into(
                 parent.path(),
                 bad,
+                &CloneOptions::default(),
                 GitOverrides::default(),
                 &AtomicBool::new(false),
                 |_| {},
