@@ -72,7 +72,7 @@ export function CreateRepoDialog({ defaultBranch, onCreate, onProfiles, onSignIn
   return (
     <Dialog
       title="Create a repository"
-      width={780}
+      width={820}
       onClose={onClose}
       onSubmit={submit}
       footer={
@@ -86,9 +86,9 @@ export function CreateRepoDialog({ defaultBranch, onCreate, onProfiles, onSignIn
         </>
       }
     >
-      <div className="rail-layout">
+      <div className="source-layout">
         <SourceRail sources={[LOCAL, ...hostSources(accounts)]} active={source} onSelect={select} />
-        <div className="rail-main dialog-body">
+        <div className="source-main dialog-body">
           <FolderField label="Where to create it" folder={folder} onChange={setFolder} />
           <TextField
             label="Name"

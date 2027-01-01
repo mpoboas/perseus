@@ -1,43 +1,142 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Globe, GitFork, Lock, LockOpen, Search, TriangleAlert } from "lucide-react";
-import { FolderField, hostLabel, hostSources, type Source, SourceRail } from "./AccountParts";
+import { useEffect, useId, useRef, useState } from "react";
+import { Globe, TriangleAlert } from "lucide-react";
+import { FolderField, hostLabel, hostSources, SourceRail } from "./AccountParts";
 import {
   type ChosenFolder,
+  type CloneOptions,
   type HostAccount,
   type OAuthKind,
   hostAccounts,
-  listNamespaces,
   listRemoteRepositories,
   type RemoteRepo,
 } from "./ipc";
-import { groupByOwner } from "./lib/repos";
+import { useT } from "./i18n";
+import {
+  type CloneForm,
+  cloneOptions,
+  EMPTY_CLONE_FORM,
+  folderNameOf,
+  validDay,
+  validDepth,
+  validFolderName,
+} from "./lib/cloneOptions";
+import { RepoSelect } from "./RepoSelect";
 import { Button, Dialog, TextField } from "./ui";
 
 interface Props {
   /** Clones the address into the chosen folder. */
-  onCloneUrl: (url: string, folder: ChosenFolder) => void;
+  onCloneUrl: (url: string, options: CloneOptions, folder: ChosenFolder) => void;
   /** Clones a repository of the account (forking it first when asked) into the chosen folder. */
-  onCloneHost: (host: string, repo: RemoteRepo, fork: boolean, folder: ChosenFolder) => void;
+  onCloneHost: (host: string, repo: RemoteRepo, options: CloneOptions, folder: ChosenFolder) => void;
   onProfiles: () => void;
   onSignIn: (kind: OAuthKind) => void;
   onClose: () => void;
 }
 
-type Listing = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; repos: RemoteRepo[]; me: string | null };
+type Listing = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; repos: RemoteRepo[] };
 
-const URL_SOURCE: Source = { id: "url", label: "Clone with URL", icon: Globe };
+/** Shallow clone and sparse checkout: a tick each, with their settings under it. */
+function OptionFields({ form, onChange }: { form: CloneForm; onChange: (next: CloneForm) => void }) {
+  const t = useT();
+  const id = useId();
+  const set = (part: Partial<CloneForm>) => onChange({ ...form, ...part });
+  const byDepth = form.limit === "depth";
+  return (
+    <>
+      <div className="field">
+        <label htmlFor={`${id}-shallow`}>{t("clone.shallow")}</label>
+        <input id={`${id}-shallow`} type="checkbox" checked={form.shallow} onChange={(e) => set({ shallow: e.target.checked })} />
+      </div>
+      {form.shallow && (
+        <div className="sub-options">
+          <TextField
+            label={t("clone.branch")}
+            className="short"
+            value={form.branch}
+            onChange={(e) => set({ branch: e.target.value })}
+            placeholder={t("clone.branchPlaceholder")}
+            autoComplete="off"
+            spellCheck={false}
+            hint={t("clone.branchHint")}
+          />
+          <div className="field">
+            <span className="field-name" id={`${id}-limit`}>
+              {t("clone.limitBy")}
+            </span>
+            <div className="radio-row" role="radiogroup" aria-labelledby={`${id}-limit`}>
+              <label>
+                <input type="radio" name={`${id}-limit`} checked={byDepth} onChange={() => set({ limit: "depth" })} /> {t("clone.byDepth")}
+              </label>
+              <label>
+                <input type="radio" name={`${id}-limit`} checked={!byDepth} onChange={() => set({ limit: "since" })} /> {t("clone.byDate")}
+              </label>
+            </div>
+          </div>
+          {byDepth ? (
+            <TextField
+              key="depth"
+              label={t("clone.depth")}
+              className="short"
+              inputMode="numeric"
+              value={form.depth}
+              onChange={(e) => set({ depth: e.target.value })}
+              aria-invalid={!validDepth(form.depth)}
+              hint={validDepth(form.depth) ? t("clone.depthHint") : <span className="field-error">{t("clone.depthError")}</span>}
+            />
+          ) : (
+            <TextField
+              key="since"
+              label={t("clone.byDate")}
+              className="short"
+              value={form.since}
+              onChange={(e) => set({ since: e.target.value })}
+              placeholder="YYYY-MM-DD"
+              autoComplete="off"
+              aria-invalid={form.since !== "" && !validDay(form.since)}
+              hint={
+                form.since === "" || validDay(form.since) ? t("clone.sinceHint") : <span className="field-error">{t("clone.sinceError")}</span>
+              }
+            />
+          )}
+        </div>
+      )}
+      <div className="field">
+        <label htmlFor={`${id}-sparse`}>{t("clone.sparse")}</label>
+        <input id={`${id}-sparse`} type="checkbox" checked={form.sparse} onChange={(e) => set({ sparse: e.target.checked })} />
+      </div>
+      {form.sparse && (
+        <div className="field top">
+          <label htmlFor={`${id}-paths`}>{t("clone.paths")}</label>
+          <textarea
+            id={`${id}-paths`}
+            className="textarea"
+            rows={4}
+            value={form.paths}
+            onChange={(e) => set({ paths: e.target.value })}
+            placeholder={"src/\ndocs/guide.md"}
+            spellCheck={false}
+          />
+          <small>{t("clone.pathsHint")}</small>
+        </div>
+      )}
+    </>
+  );
+}
 
 /** Clone by address, or pick from the repositories of the signed-in GitHub or GitLab account. */
 export function CloneDialog({ onCloneUrl, onCloneHost, onProfiles, onSignIn, onClose }: Props) {
+  const t = useT();
   const [accounts, setAccounts] = useState<HostAccount[]>([]);
   const [source, setSource] = useState("url");
   const [folder, setFolder] = useState<ChosenFolder | null>(null);
   const [url, setUrl] = useState("");
   const [listings, setListings] = useState<Record<string, Listing>>({});
+  const nameId = useId();
   const asked = useRef(new Set<string>());
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
-  const [fork, setFork] = useState(false);
+  const [chosen, setChosen] = useState<RemoteRepo | null>(null);
+  /** Empty means the name of the repository. */
+  const [name, setName] = useState("");
+  const [form, setForm] = useState(EMPTY_CLONE_FORM);
 
   useEffect(() => {
     hostAccounts().then(setAccounts, () => undefined);
@@ -51,68 +150,54 @@ export function CloneDialog({ onCloneUrl, onCloneHost, onProfiles, onSignIn, onC
     asked.current.add(account.host);
     const host = account.host;
     setListings((l) => ({ ...l, [host]: { state: "loading" } }));
-    Promise.all([listRemoteRepositories(host), listNamespaces(host).catch(() => [])]).then(
-      ([repos, spaces]) =>
-        setListings((l) => ({ ...l, [host]: { state: "ready", repos, me: spaces.find((n) => n.personal)?.path ?? null } })),
+    listRemoteRepositories(host).then(
+      (repos) => setListings((l) => ({ ...l, [host]: { state: "ready", repos } })),
       (e) => setListings((l) => ({ ...l, [host]: { state: "error", message: String(e).replace(/^Error:\s*/, "") } })),
     );
   }, [account]);
 
   const listing = account ? listings[account.host] : undefined;
-  const repos = listing?.state === "ready" ? listing.repos : [];
-  const me = listing?.state === "ready" ? listing.me : null;
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q ? repos.filter((r) => r.full_name.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)) : repos;
-  }, [repos, query]);
-  const groups = useMemo(() => groupByOwner(shown), [shown]);
-  const chosen = repos.find((r) => r.full_name === selected) ?? null;
-  const mine = !!chosen && !!me && chosen.owner.toLowerCase() === me.toLowerCase();
 
   const select = (id: string) => {
     setSource(id);
-    setSelected(null);
-    setQuery("");
-    setFork(false);
+    setChosen(null);
+    setName("");
   };
 
-  const ready = !!folder && (source === "url" ? url.trim().length > 0 : !!chosen);
+  const options = cloneOptions(form);
+  const defaultName = source === "url" ? (url.trim() ? folderNameOf(url) : null) : (chosen?.name ?? null);
+  const nameOk = name.trim() === "" || validFolderName(name);
+  const ready = !!folder && !!options && defaultName !== null && nameOk;
   const submit = () => {
-    if (!ready || !folder) return;
-    if (source === "url") onCloneUrl(url.trim(), folder);
-    else if (chosen) onCloneHost(source, chosen, fork && !mine, folder);
+    if (!ready || !folder || !options) return;
+    const how = name.trim() ? { ...options, name: name.trim() } : options;
+    if (source === "url") onCloneUrl(url.trim(), how, folder);
+    else if (chosen) onCloneHost(source, chosen, how, folder);
   };
 
   return (
     <Dialog
-      title="Clone a repository"
-      width={780}
+      title={t("clone.title")}
+      width={820}
       onClose={onClose}
       onSubmit={submit}
-      footer={
-        <>
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" icon={fork && !mine && source !== "url" ? GitFork : Download} disabled={!ready}>
-            {source !== "url" && fork && !mine ? "Fork and clone" : "Clone the repo"}
-          </Button>
-        </>
-      }
     >
-      <div className="rail-layout">
-        <SourceRail sources={[URL_SOURCE, ...hostSources(accounts)]} active={source} onSelect={select} />
-        <div className="rail-main dialog-body">
-          <FolderField label="Where to clone to" folder={folder} onChange={setFolder} />
+      <div className="source-layout">
+        <SourceRail sources={[{ id: "url", label: t("clone.withUrl"), icon: Globe }, ...hostSources(accounts)]} active={source} onSelect={select} />
+        <div className="source-main dialog-body">
+          <h3 className="source-heading">{t("clone.heading")}</h3>
+          <FolderField label={t("clone.where")} folder={folder} onChange={setFolder} />
 
           {source === "url" && (
             <TextField
-              label="Repository URL"
+              label="URL"
+              data-autofocus=""
+              autoComplete="off"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://github.com/owner/repo.git"
               spellCheck={false}
-              hint="Private repositories use the sign-in of the active profile."
+              hint={t("clone.urlHint")}
             />
           )}
 
@@ -120,7 +205,7 @@ export function CloneDialog({ onCloneUrl, onCloneHost, onProfiles, onSignIn, onC
             <div className="callout callout-warn" role="note">
               <TriangleAlert size={16} />
               <div>
-                <p>Sign in to {hostLabel(account.host)} to see your repositories here.</p>
+                <p>{t("clone.signInFirst", { host: hostLabel(account.host) })}</p>
                 {(account.host === "github.com" || account.host === "gitlab.com") && (
                   <Button
                     type="button"
@@ -128,82 +213,63 @@ export function CloneDialog({ onCloneUrl, onCloneHost, onProfiles, onSignIn, onC
                     variant="primary"
                     onClick={() => onSignIn(account.host === "github.com" ? "github" : "gitlab")}
                   >
-                    Sign in
+                    {t("clone.signIn")}
                   </Button>
                 )}{" "}
                 <Button type="button" size="sm" onClick={onProfiles}>
-                  Manage profiles
+                  {t("clone.manage")}
                 </Button>
               </div>
             </div>
           )}
 
-          {account?.signed_in && (
-            <>
-              <div className="field">
-                <label htmlFor="rp-search">Repository to clone</label>
-                <div className="input-wrap has-icon">
-                  <Search size={14} />
-                  <input
-                    id="rp-search"
-                    className="input"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search remotes"
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                </div>
+          {account?.signed_in &&
+            (listing?.state === "error" ? (
+              <div className="callout callout-warn" role="alert">
+                <TriangleAlert size={16} />
+                <p>{listing.message}</p>
               </div>
-              {listing?.state === "loading" && <p className="muted small">Loading your repositories…</p>}
-              {listing?.state === "error" && (
-                <div className="callout callout-warn" role="alert">
-                  <TriangleAlert size={16} />
-                  <p>{listing.message}</p>
-                </div>
-              )}
-              {listing?.state === "ready" && (
-                <div className="rp-list" role="listbox" aria-label="Repositories">
-                  {groups.map((g) => (
-                    <div key={g.owner} role="group" aria-label={g.owner}>
-                      <div className="rp-group">{g.owner}</div>
-                      {g.repos.map((r) => (
-                        <button
-                          key={r.full_name}
-                          type="button"
-                          role="option"
-                          aria-selected={r.full_name === selected}
-                          className={r.full_name === selected ? "rp-item selected" : "rp-item"}
-                          title={r.description || r.full_name}
-                          onClick={() => setSelected(r.full_name)}
-                        >
-                          {r.private ? <Lock size={13} /> : <LockOpen size={13} />}
-                          <span className="rp-name">{r.name}</span>
-                          {r.fork && <GitFork size={12} className="rp-fork" aria-label="a fork" />}
-                        </button>
-                      ))}
-                    </div>
-                  ))}
-                  {shown.length === 0 && <p className="muted small rp-empty">{repos.length === 0 ? "This account has no repositories yet." : "No repository matches."}</p>}
-                </div>
-              )}
-              {chosen && (
-                <label className="check-row">
-                  <input type="checkbox" checked={fork && !mine} disabled={mine} onChange={(e) => setFork(e.target.checked)} /> Fork it to my
-                  account first, and clone my copy
-                </label>
-              )}
-              {chosen && (
-                <p className="muted small">
-                  {mine
-                    ? "This repository is already yours."
-                    : fork
-                      ? "Your copy becomes origin and the original is kept as upstream, so you can pull its changes and push your own."
-                      : `Clones ${chosen.full_name} as it is on ${hostLabel(source)}.`}
-                </p>
-              )}
-            </>
+            ) : (
+              <RepoSelect
+                key={account.host}
+                label={t("clone.repository")}
+                repos={listing?.state === "ready" ? listing.repos : null}
+                chosen={chosen}
+                onChoose={(repo) => {
+                  setChosen(repo);
+                  setName("");
+                }}
+              />
+            ))}
+
+          {defaultName !== null && folder && (
+            <div className="field">
+              <label htmlFor={nameId}>{t("clone.fullPath")}</label>
+              <div className="full-path">
+                <span title={folder.path}>{folder.path.replace(/[/\\]+$/, "")}</span>
+                <span aria-hidden="true">{folder.path.includes("\\") ? "\\" : "/"}</span>
+                <input
+                  id={nameId}
+                  className="input"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={defaultName}
+                  aria-invalid={!nameOk}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+              {!nameOk && <small className="field-error">{t("clone.fullPathError")}</small>}
+            </div>
           )}
+
+          {(!account || account.signed_in) && <OptionFields form={form} onChange={setForm} />}
+
+          <div className="source-submit">
+            <Button type="submit" className="btn-go" disabled={!ready}>
+              {t("clone.run")}
+            </Button>
+          </div>
         </div>
       </div>
     </Dialog>

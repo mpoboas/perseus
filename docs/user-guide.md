@@ -21,13 +21,15 @@
   recent repositories, each with its branch and how many files changed.
 - **Clone** (welcome screen, toolbar repository picker, or the palette) has a list of sources down the left,
   like GitKraken's: *Clone with URL*, and one entry per host you can sign in to (GitHub.com, GitLab.com, and
-  other GitHub or GitLab hosts your profile has a login for). Pick a host to see the repositories of your
-  account, grouped by owner or organization (a lock marks private ones, most recently active first, up to
-  500), search them, choose one and clone it into the folder under *Where to clone to* (*Browse* changes it;
-  it starts as the folder you used last). Tick *Fork it to my account first* and the button becomes *Fork and
-  clone*: Perseus forks the repository on the host, clones your copy as `origin`, and keeps the original as
-  `upstream`. A repository that is already yours cannot be forked. This needs the profile to be signed in to
-  that host.
+  other GitHub or GitLab hosts your profile has a login for). Pick a host, then
+  click *Repository to clone* to see the repositories of your account (up to 500), grouped by owner or
+  organization. Type to search them; a lock marks private ones and a fork icon marks forks. They are cloned into
+  the folder under *Where to clone to* (*Browse* changes it; it starts as the folder you used last, or the one
+  most of your recent repositories are in), in a folder named after the repository unless you write another name
+  in *Full path*. This needs the profile to be signed in to that host.
+  Two options bring only part of a repository. *Shallow clone* brings one branch, limited to a number of commits
+  or to those since a date. *Sparse checkout* puts only the files and folders you list (one per line) in the
+  folder, besides the files at the top of the repository.
 - **Create** (welcome screen or palette → *Create a new repository…*) uses the same layout: *Local only* makes a
   folder with a new repository in it (optionally with a README as the first commit); *GitHub.com* or *GitLab.com*
   also creates it on the host, under your account or one of your organizations or groups, private or public, and

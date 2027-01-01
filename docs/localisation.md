@@ -14,7 +14,7 @@ messages.
 ## What is not (yet)
 
 Everything else is still written inline in English: the sidebar, the changes panel, the diff, the command palette, the
-right-click menus of the graph and files, most dialogs (clone, create, rebase, conflicts, stash, maintenance, Gitflow, …),
+right-click menus of the graph and files, most dialogs (create, rebase, conflicts, stash, maintenance, Gitflow, …),
 the General settings page, error messages that come from Git or from the Rust backend, and relative times ("26d ago"). A message
 that is not in the catalogue simply stays English, so a half-translated window is safe, only uneven. Dates follow the
 system's own language through `toLocaleString`.

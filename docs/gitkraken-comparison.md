@@ -29,10 +29,10 @@ It is **not at parity**. The whole areas that are missing are **workspaces**, **
 | Feature | GitKraken | Perseus |
 |---|---|---|
 | Open a local repository | Free | ✅ native folder picker |
-| Clone / init | Free | ✅ clone by address or from the repositories of your signed-in GitHub or GitLab account (grouped by owner, searchable); create locally, or create on the host and publish the first commit in one step. Not offered: shallow and sparse clone, `.gitignore` and license templates, Bitbucket and Azure DevOps |
+| Clone / init | Free | ✅ clone by address or from the repositories of your signed-in GitHub or GitLab account (grouped by owner, searchable); create locally, or create on the host and publish the first commit in one step. A folder name of your own, shallow clone (branch, depth or date) and sparse checkout. Not offered: blobless clone, custom clone flags, `.gitignore` and license templates, Bitbucket and Azure DevOps |
 | Multiple repos as tabs, per-profile tab sets, tab aliases | Free | ✅ tabs restored on start; each profile keeps its own set, swapped when you switch profile; names of your own for tabs and lists |
 | Favorites / recent repos | Free | ✅ recents and starred favorites (listed first, never dropped) on the welcome screen and in the toolbar picker |
-| Fork a GitHub repo from the app | Free | ✅ GitHub and GitLab: from the clone dialog ("Fork and clone": fork, clone your copy as `origin`, keep the original as `upstream`) or for the open repository (to your account, an organization or a group); tested end to end against a fake host on this machine and with a mock host and real git, not yet against the real services |
+| Fork a GitHub repo from the app | Free | ✅ GitHub and GitLab: for the open repository (to your account, an organization or a group); tested end to end against a fake host on this machine and with a mock host and real git, not yet against the real services |
 | Repo maintenance (gc etc.) | Free | ✅ size and advice, optimize (`gc`), deep optimize, commit-graph, integrity check, forget stale remote branches; cancellable, never prunes inside git's grace period |
 | Activity log (every git command, timing, errors) | Free | ✅ in memory, URL passwords redacted |
 | Deep links (open a repo/commit from a URL) | Free | ✅ `perseus-app://open?path=…&commit=…`; unknown folders need a native confirmation; a second launch hands over to the running window |

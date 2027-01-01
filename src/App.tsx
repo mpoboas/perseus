@@ -94,6 +94,7 @@ import {
   answerAskpass,
   addWorktree,
   applyPatchFile,
+  type CloneOptions,
   cloneRepo,
   checkoutPullRequest,
   cancelStream,
@@ -1213,11 +1214,12 @@ function App() {
     }
   };
 
-  const doCloneUrl = (url: string, folder: ChosenFolder) => runClone((opId) => cloneRepo(url, folder.id, opId, setProgress));
+  const doCloneUrl = (url: string, options: CloneOptions, folder: ChosenFolder) =>
+    runClone((opId) => cloneRepo(url, options, folder.id, opId, setProgress));
 
-  const doCloneHost = (host: string, repo: RemoteRepo, fork: boolean, folder: ChosenFolder) =>
+  const doCloneHost = (host: string, repo: RemoteRepo, options: CloneOptions, folder: ChosenFolder) =>
     runClone((opId) =>
-      cloneFromHost(host, repo.full_name, fork ? { name: null, namespace: null } : null, folder.id, opId, setProgress),
+      cloneFromHost(host, repo.full_name, options, folder.id, opId, setProgress),
     );
 
   /** Creates a repository in the chosen folder, and on a host too when asked, with the first commit pushed. */
@@ -3239,8 +3241,8 @@ function App() {
       {cloneOpen && (
         <CloneDialog
           onClose={() => setCloneOpen(false)}
-          onCloneUrl={(url, folder) => void doCloneUrl(url, folder)}
-          onCloneHost={(host, repo, fork, folder) => void doCloneHost(host, repo, fork, folder)}
+          onCloneUrl={(url, options, folder) => void doCloneUrl(url, options, folder)}
+          onCloneHost={(host, repo, options, folder) => void doCloneHost(host, repo, options, folder)}
           onProfiles={() => {
             setCloneOpen(false);
             openSettings("integrations");

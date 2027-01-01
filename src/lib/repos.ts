@@ -81,11 +81,14 @@ export function kibytes(kib: number): string {
   return `${gib < 10 ? gib.toFixed(1) : Math.round(gib)} GiB`;
 }
 
-/** Repositories grouped under their owner, in the order each owner first appears (the host lists the most recently active first). */
+/** Repositories grouped under their owner, by name; the owners in the order they first appear (the host lists the most recently active first). */
 export function groupByOwner(repos: RemoteRepo[]): { owner: string; repos: RemoteRepo[] }[] {
   const groups = new Map<string, RemoteRepo[]>();
   for (const r of repos) groups.set(r.owner, [...(groups.get(r.owner) ?? []), r]);
-  return [...groups].map(([owner, list]) => ({ owner, repos: list }));
+  return [...groups].map(([owner, list]) => ({
+    owner,
+    repos: list.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })),
+  }));
 }
 
 /** A name the hosts accept for a new repository (mirrors the backend's check, so the form can say so before asking). */

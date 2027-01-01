@@ -32,9 +32,15 @@ fn person(sig: gix::actor::SignatureRef<'_>) -> Person {
 pub fn commit_detail(repo: &gix::Repository, oid: &str) -> Result<CommitDetail> {
     let id = ObjectId::from_hex(oid.as_bytes()).map_err(|_| AppError::git("invalid commit id"))?;
     let commit = repo.find_commit(id).map_err(AppError::git)?;
+    // Where a shallow clone ends, the parents are not here to go to.
+    let ends_here = crate::git::graph::shallow_ends(repo)?.contains(&id);
     Ok(CommitDetail {
         oid: id.to_string(),
-        parents: commit.parent_ids().map(|p| p.to_string()).collect(),
+        parents: commit
+            .parent_ids()
+            .filter(|_| !ends_here)
+            .map(|p| p.to_string())
+            .collect(),
         author: person(commit.author().map_err(AppError::git)?),
         committer: person(commit.committer().map_err(AppError::git)?),
         message: commit.message_raw_sloppy().to_string(),
